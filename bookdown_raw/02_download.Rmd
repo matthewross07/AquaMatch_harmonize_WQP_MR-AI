@@ -40,6 +40,7 @@ names_list <- tribble(
   "cdom", "colored dissolved organic matter",
   "chlorophyll", "chlorophyll a",
   "doc", "dissolved organic carbon",
+  "phycocyanin", "phycocyanin",
   "sdd", "Secchi disk depth",
   "tss", "total suspended solids"
 )
@@ -53,7 +54,7 @@ current_list <- names_list %>%
   paste0(collapse = ", ")
 ```
 
-Below are the current parameters and their `characteristicName`s as defined in the configuration YAML, `1_inventory/cfg/wqp_codes.yml`. Data for these parameters are requested from the WQP within a spatial grid that is mapped in the next section. Parameters included here are: `r current_list`
+Below are the current parameters and their `characteristicName`s as defined in the configuration YAML, `1_inventory/cfg/wqp_codes.yml`. Data for the core parameters are requested from the WQP within a spatial grid that is mapped in the next section. Phycocyanin is inventoried nationwide by characteristic name using `inventory_wqp_char()` (`countrycode = "US"`) and then assigned to grid cells, rather than querying every grid cell individually, because phycocyanin has far fewer records and this avoids thousands of empty grid requests. Parameters included here are: `r current_list`
 
 <br>
 

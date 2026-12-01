@@ -9,6 +9,10 @@ params:
   param_drop_record: NA
   phyco_unit_table: NA
   phyco_misc_flag_table: NA
+  phyco_paired_ratio_table: NA
+  phyco_ca_bvr_check: NA
+  phyco_mdl_summary: NA
+  phyco_final_summary: NA
 always_allow_html: true
 ---
 
@@ -30,11 +34,21 @@ tiering_record <- params$tiering_record
 param_drop_record <- params$param_drop_record
 phyco_unit_table <- params$phyco_unit_table
 phyco_misc_flag_table <- params$phyco_misc_flag_table
+phyco_paired_ratio_table <- params$phyco_paired_ratio_table
+phyco_ca_bvr_check <- params$phyco_ca_bvr_check
+phyco_mdl_summary <- params$phyco_mdl_summary
+phyco_final_summary <- params$phyco_final_summary
+
+get_summary_val <- function(m, g = NULL) {
+  df <- phyco_final_summary %>% filter(metric == m)
+  if (!is.null(g)) df <- df %>% filter(group == g)
+  sum(df$value, na.rm = TRUE)
+}
 ```
 
-Following the completion of the `{dataRetrieval}` download process described previously, the pipeline contains raw WQP data for each parameter of interest. Before harmonizing each parameter, we run through a series of universal "pre-harmonization" steps to ensure consistent column types, site metadata, and time zones across the dataset.
+Following the `{dataRetrieval}` download process described previously, the pipeline holds raw WQP records for each parameter. Before parameter-specific harmonization, universal pre-harmonization steps standardize column types, site metadata, and time zones.
 
-Phycocyanin is a water-soluble phycobiliprotein accessory pigment characteristic of freshwater cyanobacteria, exhibiting an in-water absorption maximum near 620 nm and fluorescence emission near 645--650 nm (Simis et al., 2005; Randolph et al., 2008; Chorus and Welker, 2021). The sections below walk through the pre-harmonization and harmonization steps for phycocyanin, explaining how extractive laboratory pigment assays (`Phycocyanin`), *in situ* optical probe mass-equivalent estimates (`Phycocyanin (probe)`), *in vivo* relative probe fluorescence (`Phycocyanin relative fluorescence`), and sensor-estimated cyanobacterial cell counts (`Phycocyanin cell density`) are separated, cleaned, tiered, and flagged.
+Phycocyanin is a water-soluble phycobiliprotein accessory pigment in freshwater cyanobacteria. It absorbs light near 620 nm (Simis et al., 2005; Randolph et al., 2008) and emits fluorescence near 645 nm under excitation around 610--620 nm (Chorus and Welker, 2021). The *in situ* sensors in this dataset use slightly shifted band-passes: the YSI EXO (`FL035`) excites at 590 nm and detects emission at 685 nm (40 nm band-pass), and the YSI 6131 (`ALG02`) excites at 590--595 nm with emission at 650--670 nm. A recent USGS data release also paired *in situ* EXO sonde phycocyanin records with coincident Sentinel-2 imagery across the contiguous United States (Mohs et al., 2026). The sections below describe how this pipeline separates, cleans, tiers, and flags four phycocyanin measurement scales (`Phycocyanin`, `Phycocyanin (probe)`, `Phycocyanin relative fluorescence`, and `Phycocyanin cell density`).
 
 ```{r echo = FALSE}
 # Order pre-harmonization steps ahead of harmonization steps
@@ -69,7 +83,7 @@ step_1_rows <- filter(step_data, reorder == step_counter) %>%
   paste0(., " thousand")
 ```
 
-At the start of the pre-harmonization process the raw phycocyanin WQP dataset contains `r step_1_rows` rows.
+At the start of the pre-harmonization process the raw phycocyanin WQP dataset contains `r step_1_rows` rows. Prior to site-type joining and time-zone filling, `fix_span_dates_phyco()` checks every organization for records lacking `ActivityStartTime.Time` whose `ActivityStartDate` is a multi-day deployment or seasonal activity start date (`ActivityEndDate` differs from `ActivityStartDate`, or `ActivityEndDate` is missing while one `ActivityIdentifier` carries multiple `AnalysisStartDate` values). Where `AnalysisStartDate` lies within the activity window, `ActivityStartDate` (and `ActivityEndDate` when present) is updated to `AnalysisStartDate` (`r comma(get_summary_val("span_date_fix", "RPI|corrected"))` `RPI` rows and `r comma(get_summary_val("span_date_fix", "MARSHALL_UNIV_NRES|corrected"))` `MARSHALL_UNIV_NRES` rows corrected); remaining unresolved span records are marked `"undated"` for removal in harmonization (`r comma(get_summary_val("span_date_fix", "RPI|undated") + get_summary_val("span_date_fix", "MARSHALL_UNIV_NRES|undated"))` undated rows). After harmonization, `RPI` records span `r comma(get_summary_val("rpi_distinct_dates_final", "RPI"))` distinct observation dates rather than 6 deployment start dates.
 
 ```{r, fig.cap= "Bar plot showing the row count update for the current harmonization step.", echo = FALSE}
 step_data %>%
@@ -217,14 +231,36 @@ step_4_dropped <- filter(step_data, reorder == step_counter) %>%
   paste0(., " thousand")
 ```
 
-In this step, we first recover empty `ResultMeasure.MeasureUnitCode` entries from `DetectionQuantitationLimitMeasure.MeasureUnitCode` when non-detect rows report their units only in the detection-limit metadata. We then apply four domain-specific filters before assigning phycocyanin parameter categories:
+In this step, empty `ResultMeasure.MeasureUnitCode` values are first filled from `DetectionQuantitationLimitMeasure.MeasureUnitCode` when non-detect rows report units only in detection-limit metadata. Four domain filters and one organization unit correction are then applied before assigning `parameter` groups:
 
-1. **Water media and matrix filtering**: `ActivityMediaSubdivisionName` must be `"Surface Water"`, `"Water"`, `"Estuary"`, or `NA` (removing `"Ocean Water"`). Field quality-control blanks (`ActivityTypeCode` containing `"Blank"`) and benthic substrate scrapes (`"Periphyton"` in `SampleCollectionEquipmentName`) are also removed.
-2. **Non-target pigment exclusion**: WQP submissions occasionally file accessory phycobiliprotein or chlorophyll fluorescence data under phycocyanin `CharacteristicName`s. Estuarine probe records annotated `"YSI - BGA-PE"` (phycoerythrin) in `ResultCommentText` or `ResultAnalyticalMethod.MethodName`, as well as USGS parameter codes for phycoerythrin, allophycocyanin, or `fChl`, are excluded.
-3. **Unit-misfiled batch exclusion**: Historical audit checks show that `CA_BVR` transitioned from floating-point sensor `ug/L` outputs in 2016--2020 (`<= 1.2%` integer values) to integer cell-density readouts (`99.6--100%` integer values up to `2,000,000`) during 2021--2022 while retaining `"ug/L"` in `ResultMeasure.MeasureUnitCode`, before correcting the unit code to `"#/mL"` in 2023--2026. The mislabeled `2021--2022` `CA_BVR` `"ug/L"` batch is excluded here so cell counts are not conflated with pigment mass concentration.
-4. **Daily statistical summary filtering**: Continuous water quality sondes frequently archive multiple daily summary statistics at the same station and date (`"Minimum"`, `"Maximum"`, `"Delta"`, `"Median"`, and `"Mean"`). Including extremes alongside central tendencies would collapse spreads into site averages during downstream aggregation, so non-central statistical summaries are dropped while retaining instantaneous (`NA`) and daily `"Mean"` records (which are subsequently flagged in `misc_flag`).
+1. **Water media and matrix filtering**: Records are kept only when `ActivityMediaSubdivisionName` is `"Surface Water"`, `"Water"`, `"Estuary"`, or `NA`, removing `"Ocean Water"`. Field blanks (`"Blank"` in `ActivityTypeCode`) and periphyton scrapes (`"Periphyton"` in `SampleCollectionEquipmentName`) are dropped.
+2. **Non-target pigment exclusion**: Records annotated `"YSI - BGA-PE"`, `"phycoerythrin"`, `"allophycocyanin"`, or `"chlorophyll fluorescence"` in `ResultCommentText`, `ResultAnalyticalMethod.MethodName`, or the USGS parameter description are dropped.
+3. **`CA_BVR` 2021--2022 unit relabeling**: Counting integer values by year shows that `CA_BVR` submitted floating-point `ug/L` readings in 2016--2020 (`<= 1.2%` integers), switched to integer counts in 2021--2022 (`99.6%` and `100%` integers, maximum `2,000,000`) while still labeling the unit `"ug/L"`, and updated the WQX unit code to `"#/mL"` in 2023--2026 (`phyco_ca_bvr_integer_check.csv`). The `r comma(filter(phyco_ca_bvr_check, year %in% c(2021, 2022), ResultMeasure.MeasureUnitCode == "ug/L") %>% pull(n_rows) %>% sum())` `CA_BVR` 2021--2022 rows are relabeled from `"ug/L"` to `"#/mL"` so they enter `Phycocyanin cell density` rather than mass concentration.
+4. **Daily statistical summary filtering**: Only instantaneous values (`StatisticalBaseCode` is `NA`) and daily `"Mean"` records are kept. Daily `"Minimum"`, `"Maximum"`, `"Median"`, and `"Delta"` rows are dropped.
+5. **Undated multi-day span records**: Any record marked `"undated"` by `fix_span_dates_phyco()` is dropped.
 
-Even among surviving `ug/L` records, extractive laboratory assays and *in situ* optical probes measure fundamentally different physical quantities. Paired WQP sonde deployments reporting simultaneous `ug/L` and `RFU` channels demonstrate that probe `"ug/L"` outputs represent organization- or factory-specific linear Rhodamine-WT fluorescence scalings (e.g., median `ug/L : RFU` ratios of `1.00` across `USGS-CO`, `USGS-KS`, `USGS-TX`, and `CT_DEP01_WQX` versus `10.00` at `LADEQWPD_WQX` and `13.40` at `USGS-NV`) that remain vulnerable to non-photochemical quenching (NPQ; Rousso et al., 2021), inverse temperature sensitivity (~1% per deg C; Watras et al., 2017), cellular packaging self-shading, and dissolved organic matter / chlorophyll-*a* optical cross-talk (Zamyadi et al., 2012; Bertone et al., 2018; Foster et al., 2022). Because simultaneous-record aggregation drops `CharacteristicName` and `ResultAnalyticalMethod.MethodName`, surviving records are separated into four physically distinct `parameter` groups:
+```{r echo=FALSE, message=FALSE}
+phyco_ca_bvr_check %>%
+  mutate(max_value = round(max_value, 1)) %>%
+  kable(caption = "CA_BVR integer-value check by year and submitted unit code.") %>%
+  kable_paper() %>%
+  kable_styling(full_width = FALSE)
+```
+
+<br>
+
+Even among surviving `ug/L` records, extractive laboratory assays and *in situ* optical probes do not measure the same physical quantity. Probe `"ug/L"` outputs are manufacturer pigment-equivalent estimates calibrated through a Rhodamine WT secondary standard (YSI Incorporated, EXO TAL-PC). *In vivo* optical readings are affected by non-photochemical quenching (Rousso et al., 2021) and inverse temperature sensitivity ranging from −0.6 to −1.2 %/°C in lake water and −3.4 %/°C in culture (Watras et al., 2017). Readings are also influenced by turbidity and dissolved organic matter attenuation (Foster et al., 2022), as well as inorganic turbidity and chlorophyll-*a* interference (Zamyadi et al., 2012; Bertone et al., 2018).
+
+The table below summarizes co-located instantaneous comparisons (`phyco_paired_ratio_table.csv`) matched by organization, site, date, clock time, and discrete depth. Probe `ug/L` tracks `RFU` at a fixed ratio within each organization, near 1 for most organizations and 10 at `LADEQWPD_WQX`. In contrast, laboratory-extracted `Phycocyanin` agrees poorly with co-located sensor `RFU` (`r²` near 0.45 at both organizations with pairs). Surviving records are therefore separated into four `parameter` groups:
+
+```{r echo=FALSE, message=FALSE}
+phyco_paired_ratio_table %>%
+  kable(caption = "Co-located instantaneous probe ug/L vs RFU and lab ug/L vs RFU comparisons by organization.") %>%
+  kable_paper() %>%
+  kable_styling(full_width = FALSE)
+```
+
+<br>
 
 <!-- Table created with https://www.tablesgenerator.com/markdown_tables -->
 
@@ -237,9 +273,21 @@ Even among surviving `ug/L` records, extractive laboratory assays and *in situ* 
 
 <br>
 
-Records excluded by the media/matrix, non-target pigment, unit-misfiled batch, or daily summary statistic filters are dropped (`n = ` `r comma(sum(param_drop_record$n))`). A summary of excluded records is shown below:
+Records excluded in this step are summarized by drop reason (`n = ` `r comma(sum(param_drop_record$n))`) and listed by metadata combination below:
 
-```{r fig.alt="Table containing combinations of phycocyanin record metadata dropped during media, non-target pigment, and statistic filtering."}
+```{r echo=FALSE, message=FALSE}
+param_drop_record %>%
+  group_by(drop_reason) %>%
+  summarize(n = sum(n), .groups = "drop") %>%
+  arrange(desc(n)) %>%
+  kable(caption = "Step-4 excluded record counts by drop reason.") %>%
+  kable_paper() %>%
+  kable_styling(full_width = FALSE)
+```
+
+<br>
+
+```{r echo=FALSE, fig.alt="Table containing combinations of phycocyanin record metadata dropped during media, non-target pigment, and statistic filtering."}
 param_drop_record %>%
   kable() %>%
   kable_paper() %>%
@@ -294,9 +342,9 @@ step_5_dropped <- filter(step_data, reorder == step_counter) %>%
   pull(number_dropped)
 ```
 
-In this step we filter out records containing disqualifying WQX `MeasureQualifierCode` flags (`"FQC"`, `"R"`, `"SUS"`, `"QCI"`) as well as failure, biofouling pre-clean audit, or sensor-malfunction language across `ActivityCommentText`, `ResultLaboratoryCommentText`, `ResultCommentText`, `ResultDetectionConditionText`, and `ResultMeasureValue_original` (the character copy of `ResultMeasureValue` prior to numeric coercion).
+In this step we remove records with disqualifying WQX `MeasureQualifierCode` flags (`"FQC"`, `"R"`, `"SUS"`, `"QCI"`). We also remove records whose comments, condition text, or original value text indicate failed, fouled, or non-deployed measurements.
 
-Following continuous monitoring QA conventions (Wagner et al., 2006) and phycocyanin WQP comment screening—while preserving benign environmental notes such as `"DO probe unstable"`, `"warm day"`, `"broken clouds"`, or unrelated selenium/pH criteria—we exclude `"PreClean"` biofouling/drift checks, non-deployed streambank audits, and `"not logging"` / `"readings will not settle"` notes alongside standard failure phrases: `"beyond accept"`, `"cancelled"`, `"contaminat"`, `"error"`, `"fail"`, `"improper"`, `"instrument down"`, `"interference"`, `"invalid"`, `"no result"`, `"no sample"`, `"no test"`, `"not accept"`, `"outside of accept"`, `"problem"`, `"questionable"`, `"suspect"`, `"unable"`, `"violation"`, `"reject"`, `"no data"`, `"value extrapolated"`, `"criteria exceed"`, `"biased"`, `"parameter not required"`, `"not visited"`, `"warm sample"`, `"broken bottle"`, `"broken cooler"`, `"received broken"`, `"broken sensor"`, `"time not documented"`, `"wiper stopped"`, `"wiper not parked"`, `"sonde out of water"`, `"sonde stopped recording"`, `"not logging"`, `"not recording"`, `"not deployed"`, `"audit at streambank"`, `"preclean"`, `"pre-clean"`, `"readings will not settle"`, `"reading high on bga"`, `"stopped working"`, `"not working"`, `"off scale"`, and `"censored"`.
+Phrase matching in `ActivityCommentText` is applied only to laboratory `Phycocyanin` rows so laboratory bottle log-in notes do not drop co-located optical sensor readings. Matching across `ResultLaboratoryCommentText`, `ResultCommentText`, `ResultDetectionConditionText`, and `ResultMeasureValue_original` applies to all rows. Readings taken before sensor cleaning are excluded because they include fouling; Wagner et al. (2006) describe how such readings are used to quantify fouling, and excluding them here is this project's choice. The screened phrases are: `"beyond accept"`, `"cancelled"`, `"contaminat"`, `"error"`, `"fail"`, `"improper"`, `"instrument down"`, `"interference"`, `"invalid"`, `"no result"`, `"no sample"`, `"no test"`, `"not accept"`, `"outside of accept"`, `"problem"`, `"questionable"`, `"suspect"`, `"unable"`, `"violation"`, `"reject"`, `"no data"`, `"value extrapolated"`, `"criteria exceed"`, `"biased"`, `"parameter not required"`, `"not visited"`, `"warm sample"`, `"broken bottle"`, `"broken cooler"`, `"received broken"`, `"broken sensor"`, `"time not documented"`, `"wiper stopped"`, `"wiper not parked"`, `"sonde out of water"`, `"sonde stopped recording"`, `"not logging"`, `"not recording"`, `"not deployed"`, `"audit at streambank"`, `"preclean"`, `"pre-clean"`, `"readings will not settle"`, `"reading high on bga"`, `"stopped working"`, `"not working"`, and `"off scale"`.
 
 Below are pie charts summarizing failure phrase and qualifier detections for each column that contained matches (note that detections are not mutually exclusive):
 
@@ -366,9 +414,20 @@ step_6_dropped <- filter(step_data, reorder == step_counter) %>%
   pull(number_dropped)
 ```
 
-Method detection limits (MDLs) are cleaned following AquaMatch conventions, with two phycocyanin-specific safeguards: in addition to `NA` values carrying non-detect indicators (`"non-detect"`, `"not detect"`, `"non detect"`, `"undetect"`, `"below"`, `"Present <QL"`, `"ND"`, `"nd"`) or `<` numeric text in `ResultMeasureValue_original`, numeric zeros explicitly flagged as censored (`MeasureQualifierCode == "U"` or non-detect text in `ResultDetectionConditionText`, e.g., `EPA_R7_WQX` `"Below Reporting Limit"`) are imputed when their reported limit is strictly positive (`MDL > 0`), drawing uniformly between `0` and `0.5 * MDL` while preserving units from `DetectionQuantitationLimitMeasure.MeasureUnitCode` when `ResultMeasure.MeasureUnitCode` is blank. Zero-valued limits (`LRL = 0` or `<0`) are left unadjusted rather than passed to `runif(0, 0)`.
+Method detection limits (MDLs) are cleaned following AquaMatch conventions. In addition to `NA` values with non-detect text or `<` numeric text in `ResultMeasureValue_original`, numeric zeros marked as censored (`MeasureQualifierCode == "U"` or non-detect text in `ResultDetectionConditionText`) are imputed when the reported limit is positive (`MDL > 0`). Non-detects for the two mass parameters (`Phycocyanin` and `Phycocyanin (probe)`) whose reporting limit converts to `100 ug/L` or more are dropped rather than imputed. This drops `r step_6_dropped` `MDEQ_WQ_WQX` records reported at `0.5 mg/L` (`500 ug/L`). Remaining non-detects are drawn uniformly between `0` and `0.5 * MDL`, keeping units from `DetectionQuantitationLimitMeasure.MeasureUnitCode` when `ResultMeasure.MeasureUnitCode` is blank.
 
-The `mdl_flag` column records `0` (unadjusted at/above MDL), `1` (imputed using EPA `0` to `0.5 * MDL`), or `2` (reported numeric value below MDL, unadjusted).
+The `mdl_flag` column records `0` (unadjusted at or above MDL), `1` (imputed from `0` to `0.5 * MDL`), or `2` (reported numeric value below MDL, unadjusted). Imputed records keep their method-assigned analytical tier. Across the final dataset, `r comma(get_summary_val("final_mdl_imputed"))` records are imputed (`r comma(get_summary_val("preagg_mdl_imputed"))` prior to aggregation), including `r comma(filter(phyco_mdl_summary, OrganizationIdentifier == "OREGONDEQ") %>% pull(n_imputed) %>% sum())` `OREGONDEQ` `< 0.7 RFU` records and `r comma(filter(phyco_mdl_summary, OrganizationIdentifier == "EPA_R7_WQX") %>% pull(n_imputed) %>% sum())` `EPA_R7_WQX` method `2338.22A` records:
+
+```{r echo=FALSE, message=FALSE}
+phyco_mdl_summary %>%
+  group_by(parameter, tier) %>%
+  summarize(n_imputed = sum(n_imputed), .groups = "drop") %>%
+  kable(caption = "Imputed non-detect counts (mdl_flag = 1) in the final dataset by parameter and tier.") %>%
+  kable_paper() %>%
+  kable_styling(full_width = FALSE)
+```
+
+<br>
 
 This step drops `r step_6_dropped` rows, leaving `r step_6_rows` remaining.
 
@@ -485,7 +544,7 @@ step_data %>%
 
 <br>
 
-### Drop unresolved NA and negative measurements
+### Drop unresolved NA measurements
 
 ```{r echo = FALSE}
 step_counter <- 9
@@ -500,7 +559,7 @@ step_9_dropped <- filter(step_data, reorder == step_counter) %>%
   pull(number_dropped)
 ```
 
-Following non-detect, approximate, and greater-than recovery, remaining unresolved `NA`/`NaN` values and negative measurements (`harmonized_value < 0`, which occur primarily as zero-offset baseline drift on continuous optical sondes) are removed because neither pigment concentrations, positive relative fluorescence, nor cell counts can be physically negative.
+Remaining unresolved `NA`/`NaN` measurements and any negative values in laboratory `Phycocyanin` or `Phycocyanin cell density` are removed. Negative sensor readings are retained unchanged for `Phycocyanin (probe)` (`r comma(get_summary_val("final_negative_count", "Phycocyanin (probe)"))` rows in the final dataset) and `Phycocyanin relative fluorescence` (`r comma(get_summary_val("final_negative_count", "Phycocyanin relative fluorescence"))` rows in the final dataset). Small negative sensor readings reflect baseline noise around zero, and users who want only non-negative values can filter `harmonized_value < 0`.
 
 `r step_9_dropped` rows are removed, leaving `r step_9_rows` rows remaining.
 
@@ -544,7 +603,7 @@ step_10_dropped <- filter(step_data, reorder == step_counter) %>%
   pull(number_dropped)
 ```
 
-Each parameter group is converted to a single canonical unit using the conversion table below: laboratory and probe mass concentrations (`ug/l`, `ug/L`, `mg/m3`, `ppb`, `mg/L`, `mg/l`, `ppm`, `ug/ml`, `ug/mL`, `mg/cm3`) convert to `"ug/L"`; relative fluorescence units retain `"RFU"` or `"IVFU"`; and cell-density units (`#/mL`, `#/ml`, `cells/mL`) normalize to `"#/mL"`. Note that `Phycocyanin` and `Phycocyanin (probe)` share `"ug/L"` as `harmonized_units` while remaining strictly segregated in the `parameter` column.
+Each parameter group is converted to a single canonical unit using the conversion table below. Mass concentrations (`ug/l`, `ug/L`, `mg/m3`, `ppb`, `mg/L`, `mg/l`, `ppm`, `ug/ml`, `ug/mL`, `mg/cm3`) convert to `"ug/L"`. Relative fluorescence units keep `"RFU"` or `"IVFU"`. Cell-density units (`#/mL`, `#/ml`, `cells/mL`) normalize to `"#/mL"`. Laboratory `Phycocyanin` and `Phycocyanin (probe)` share `"ug/L"` as `harmonized_units` while remaining separate in the `parameter` column.
 
 ```{r echo=FALSE, message = FALSE}
 phyco_unit_table %>%
@@ -643,22 +702,22 @@ step_12_dropped <- filter(step_data, reorder == step_counter) %>%
   pull(number_dropped)
 ```
 
-In preparation for tiering, clearly misassigned non-phycocyanin laboratory methods (Standard Methods `4500-P B` phosphorus sample preparation) are filtered out. Remaining records are assigned to three analytical method tiers separating documented aqueous pigment extraction protocols from unextracted *in situ* optical sensors and missing or incompatible method entries:
+In preparation for tiering, non-phycocyanin laboratory methods (`4500-P B` phosphorus) are filtered out. Remaining records are assigned to three analytical method tiers separating named non-preliminary aqueous extraction protocols from other laboratory assays, *in situ* optical sensors, and missing or chlorophyll-method entries. In the final dataset, Tier 0 contains `r comma(get_summary_val("final_tier_count", "0"))` rows (`r round(100 * get_summary_val("final_tier_count", "0") / sum(filter(phyco_final_summary, metric == "final_tier_count")$value), 1)`% of the final product), making Tier 0 a small share of the dataset. Tier 0 includes `r comma(get_summary_val("usgs_ny_t0_reps_final", "USGS-NY"))` `USGS-NY` quality-control field replicate rows. Tier 1 contains `r comma(get_summary_val("final_tier_count", "1"))` rows, and Tier 2 contains `r comma(get_summary_val("final_tier_count", "2"))` rows.
 
 <br>
 
 <!-- Table created with https://www.tablesgenerator.com/markdown_tables -->
 | Tier | Name | Description | Phycocyanin Details |
 |---|---|---|---|
-| 0 | Restrictive | Data that are verifiably self-similar across organizations and time-periods and can be considered highly reliable | Reserved strictly for verified extractive laboratory `Phycocyanin` assays in `ug/L` with documented aqueous buffer extraction and cell-lysis protocols (`USGS` p-code `52905` / `SP012` [Zimba, 2012] / `FL083` [Kasinak et al., 2015]; `UNC_IMS` GF/F filter 650/695 nm fluorometry [Kasinak et al., 2015]; `EPA_R7_WQX` `2338.22A` [Kasinak et al., 2015]; `MNPCA` modified Otsuki et al., 1994). Cell lysis releases water-soluble biliproteins into solution, removing *in vivo* cellular packaging, quenching, and temperature bias (Horváth et al., 2013; Kasinak et al., 2015). |
-| 1 | Narrowed | Data with documented instrumentation/SOPs that may exhibit matrix-dependent bias across deployments | Documented laboratory optical assays lacking published cell-lysis efficiency or dichromatic Chl-*a*/turbidity correction verification (`LADEQWPD_WQX` `MCGLYNN METHOD-PC`, `MASSDEP` `FLUOROMETRY`), OR documented *in situ* optical fluorometers/sondes (`YSI EXO`, `YSI 6131`, `Turner Cyclops-7F`, `Hydrolab`, `Multiparameter Sonde`, USGS sensor p-codes `32319`, `32321`, `95202`, `95204`) across `Phycocyanin (probe)`, `Phycocyanin relative fluorescence`, and `Phycocyanin cell density`. *In vivo* optical records are susceptible to non-photochemical quenching (Rousso et al., 2021), temperature quenching (~1% per deg C; Watras et al., 2017), turbidity/FDOM cross-talk (Zamyadi et al., 2012; Bertone et al., 2018; Foster et al., 2022), and organization-specific linear factory calibrations. |
-| 2 | Inclusive | Records with missing, generic (`NA`, `FLD`), or misapplied method metadata | Unspecified field/lab methods (`NA`, `MNPCA FLD`), misapplied 90% acetone chlorophyll-*a* methods (`AZDEQ_SW` `EPA 445`, `USEPA` `445.0`) that denature water-soluble phycobiliproteins (Zimba, 2012), and `MDEQ_WQ_WQX` `PHYCOCYANIN-MDEQ-WQ` (100% censored non-detects reported at an unverified `0.5 mg/L` = `500 ug/L` LRL without published chromatographic extraction documentation). |
+| 0 | Restrictive | Self-similar extractive laboratory assays with a named method and non-preliminary status | Extractive laboratory `Phycocyanin` assays in `ug/L` that are not `"Preliminary"` and carry a named method: `USGS` `FL083` (phosphate-buffer fluorometry; Kasinak et al., 2015), `EPA_R7_WQX` `2338.22A` (Kasinak et al., 2015), `MNPCA` `USGS PHYCOCYANIN` (modified Otsuki et al., 1994), and `UNC_IMS` (whose provider `ResultCommentText` describes GF/F filtration and 650/695 nm fluorometry citing Kasinak et al., 2015). |
+| 1 | Narrowed | Extractive records lacking a named method or finalized status, other named lab optical assays, and documented optical sensors | Non-Tier-0 extractive `Phycocyanin` records (USGS p-code `52905` without a named method, or `"Preliminary"` records such as `USGS-CA` and `USGS-NJ` `SP012` citing Zimba, 2012), named lab assays (`LADEQWPD_WQX` `MCGLYNN METHOD-PC` and `MASSDEP` `FLUOROMETRY`, where WQP records report only the method name with no description or citation), and documented *in situ* optical sensors (`YSI EXO`, `YSI 6131`, `Turner Cyclops-7F`, `Hydrolab`, `Multiparameter Sonde`, USGS p-codes `32319`, `32321`, `95202`, `95204`). *In vivo* optical readings are subject to non-photochemical quenching (Rousso et al., 2021), temperature sensitivity (−0.6 to −1.2 %/°C in lake water and −3.4 %/°C in culture; Watras et al., 2017), turbidity and DOM attenuation (Foster et al., 2022), and chlorophyll-*a*/turbidity interference (Zamyadi et al., 2012; Bertone et al., 2018). |
+| 2 | Inclusive | Records with missing, generic (`NA`, `FLD`), or chlorophyll-*a* method metadata | Unspecified field or lab methods (`NA`, `MNPCA FLD`) and records reporting chlorophyll-*a* method identifiers (`AZDEQ_SW` `EPA 445`, `USEPA` `445.0`). |
 
 <br>
 
 Notice in `3_harmonize/out/phyco_tiering_record.csv` how each unique combination of `CharacteristicName`, analytical method, USGS p-code, unit, and sample fraction maps onto Tiers 0--2:
 
-```{r fig.alt="Table containing combinations of phycocyanin record summary information and corresponding tiers."}
+```{r echo=FALSE, fig.alt="Table containing combinations of phycocyanin record summary information and corresponding tiers."}
 tiering_record %>%
   kable() %>%
   kable_paper() %>%
@@ -709,11 +768,11 @@ step_13_dropped <- filter(step_data, reorder == step_counter) %>%
   pull(number_dropped)
 ```
 
-Next, `field_flag` cross-checks whether sample collection metadata (`ActivityTypeCode`, `SampleCollectionMethod.MethodName`, `SampleCollectionEquipmentName`) and `ResultSampleFractionText` agree with the assigned parameter category and analytical tier:
+Next, `field_flag` checks whether sample collection metadata (`ActivityTypeCode`, `SampleCollectionMethod.MethodName`, `SampleCollectionEquipmentName`) and `ResultSampleFractionText` match the assigned parameter and tier. The `field_flag` rules for phycocyanin differ from CDOM: all Tier 2 records receive `field_flag = 2`, and `ResultCommentText` is excluded from the laboratory discrete check so laboratory method notes do not set a collection flag.
 
-+ `field_flag = 0` (**Discrete / consistent modality**): Discrete grab, bottle, Kemmerer, Van Dorn, or filter sampling for laboratory `Phycocyanin` (Tiers 0--1), or *in situ* sonde / discrete non-`"Dissolved"` subsample deployments for documented optical sensor parameters (`Phycocyanin (probe)`, `Phycocyanin relative fluorescence`, `Phycocyanin cell density`, Tier 1).
-+ `field_flag = 1` (**Integrated composite, pump, or modality/fraction mismatch**): Depth-integrated, cross-sectional EWI/multiple-vertical, or peristaltic/diaphragm pump samples (which vertically mix surface-buoyant cyanobacterial scums relative to optical sensing depths and can shear colonial filaments), as well as `Probe/Sensor` equipment listed under laboratory `Phycocyanin` or `"Dissolved"` sample fraction reported on an *in vivo* optical probe.
-+ `field_flag = 2` (**Inconclusive**): Tier 2 records or Tier 0--1 records where collection equipment and activity metadata are `"Unknown"`, `"Other"`, or `NA`.
++ `field_flag = 0` (**Discrete / consistent modality**): Discrete grab, bottle, Kemmerer, or Van Dorn collection for laboratory `Phycocyanin` (Tiers 0--1), or *in situ* sonde / discrete non-`"Dissolved"` subsample deployments for documented optical sensors (Tier 1).
++ `field_flag = 1` (**Integrated composite, pump, or modality/fraction mismatch**): Depth-integrated, cross-sectional EWI/multiple-vertical, or pump samples, as well as `Probe/Sensor` equipment listed under laboratory `Phycocyanin` or `"Dissolved"` sample fraction reported on an optical probe.
++ `field_flag = 2` (**Inconclusive**): All Tier 2 records, or Tier 0--1 records where collection metadata are `"Unknown"`, `"Other"`, or `NA`.
 
 No records are dropped in this step (`r step_13_dropped` rows dropped), leaving `r step_13_rows` rows remaining.
 
@@ -757,18 +816,18 @@ step_14_dropped <- filter(step_data, reorder == step_counter) %>%
   pull(number_dropped)
 ```
 
-For phycocyanin, `misc_flag` identifies two distinct data conditions that are held out from simultaneous replicate averaging during aggregation so end users can filter them explicitly:
+For phycocyanin, `misc_flag` identifies daily summary records and high-value exceedances so users can filter them explicitly. During downstream aggregation, `misc_flag` is included in the 26 grouping columns so flagged and unflagged rows never mix.
 
-+ `misc_flag = 0`: Instantaneous/discrete observations within linear sensor calibration and non-scum surface-water bounds.
-+ `misc_flag = 1`: Continuous sonde daily `"Mean"` summary rows (`StatisticalBaseCode == "Mean"`), distinguishing multi-hour temporal averages from instantaneous point observations.
-+ `misc_flag = 2`: Extreme hypertrophic blooms or sensor linear-range ceiling exceedances (`> 1,000 ug/L` for extractive `Phycocyanin` per Chorus and Welker, 2021; `> 100 ug/L` for `Phycocyanin (probe)` and `> 100 RFU` matching YSI EXO linear ceilings per Zamyadi et al., 2012 and Foster et al., 2022; `> 200 IVFU` and `> 280,000 #/mL` matching YSI 6131 full-scale range). Note that records meeting both `misc_flag = 1` and `misc_flag = 2` criteria receive `misc_flag = 2`.
++ `misc_flag = 0`: Instantaneous or discrete observations within the thresholds below.
++ `misc_flag = 1`: Daily `"Mean"` summary records (`StatisticalBaseCode == "Mean"` with a non-missing `ActivityEndDate`), separating multi-hour temporal averages from single-visit readings.
++ `misc_flag = 2`: High-value or sensor-range exceedances: `> 1,000 ug/L` for extractive `Phycocyanin` (this project's screening limit), `> 100 ug/L` for `Phycocyanin (probe)` and `> 100 RFU` (YSI EXO Total Algae PC sensor specification range of 0--100 RFU and 0--100 ug/L; YSI Incorporated, EXO TAL-PC), and `> 100 IVFU` or `> 280,000 #/mL` (YSI 6131 full-scale range of 100 RFU and manufacturer's approximate range up to 280,000 cells/mL; YSI Incorporated, 2009). Records meeting both `misc_flag = 1` and `misc_flag = 2` criteria receive `misc_flag = 2`.
 
 | **Parameter** | **Units** | **Flag = 1** | **Flag = 2** |
 |---|---|---|---|
-| Phycocyanin | ug/L | `StatisticalBaseCode == "Mean"` | `> 1,000 ug/L` |
-| Phycocyanin (probe) | ug/L | `StatisticalBaseCode == "Mean"` | `> 100 ug/L` |
-| Phycocyanin relative fluorescence | RFU, IVFU | `StatisticalBaseCode == "Mean"` | `> 100 RFU` or `> 200 IVFU` |
-| Phycocyanin cell density | #/mL | `StatisticalBaseCode == "Mean"` | `> 280,000 #/mL` |
+| Phycocyanin | ug/L | `StatisticalBaseCode == "Mean"` and non-NA `ActivityEndDate` | `> 1,000 ug/L` |
+| Phycocyanin (probe) | ug/L | `StatisticalBaseCode == "Mean"` and non-NA `ActivityEndDate` | `> 100 ug/L` |
+| Phycocyanin relative fluorescence | RFU, IVFU | `StatisticalBaseCode == "Mean"` and non-NA `ActivityEndDate` | `> 100 RFU` or `> 100 IVFU` |
+| Phycocyanin cell density | #/mL | `StatisticalBaseCode == "Mean"` and non-NA `ActivityEndDate` | `> 280,000 #/mL` |
 
 <br>
 
@@ -823,13 +882,13 @@ step_15_dropped <- filter(step_data, reorder == step_counter) %>%
   pull(number_dropped)
 ```
 
-Prior to finalizing the dataset, we apply modality-specific physical upper bounds rather than a single global `ug/L` cutoff, reflecting the distinct optical saturation and extraction regimes across measurement groups:
+Before finalizing the dataset, we apply dataset-specific screening upper limits chosen for each parameter rather than a single global `ug/L` cutoff. These screening limits have no external source:
 
-- **`Phycocyanin` (extractive laboratory pigment):** remove values `> 50,000 ug/L` (retaining extreme verified dissolved bloom/scum extracts up to `41,000 ug/L` under `misc_flag = 2`).
-- **`Phycocyanin (probe)` (RWT-equivalent *in vivo* sensor output):** remove values `> 5,000 ug/L` (beyond commercial fluorometer linear/saturation ceilings; removing five saturated `POMO989_WQX` outliers and a `19,900 ug/L` `USGS-OH` data-entry typo).
+- **`Phycocyanin` (extractive laboratory pigment):** remove values `> 50,000 ug/L`. Twelve `USGS-CA` values between `1,400` and `41,000 ug/L`, eleven of them from one laboratory batch, are retained with `misc_flag = 2`; the series is preliminary and falls by three orders of magnitude over 18 months, so it is not placed in Tier 0.
+- **`Phycocyanin (probe)` (*in vivo* sensor output):** remove values `> 5,000 ug/L`. This drops five `POMO989_WQX` values from `5,132` to `42,626 ug/L` and one `USGS-OH` value of `19,900 ug/L`, while values up to `4,514 ug/L` from `POMO989_WQX` remain with `misc_flag = 2`.
 - **`Phycocyanin relative fluorescence` (`RFU`/`IVFU`):** remove values `> 2,000` (`RFU` or `IVFU`).
 - **`Phycocyanin cell density` (`#/mL`):** remove values `> 10,000,000 #/mL`.
-- **Sampling depths:** remove any sampling depths `> 592 m`, the maximum lake depth in the United States (Larson, 1972).
+- **Sampling depths:** remove any sampling depths `> 592 m`, the maximum lake depth in the United States at Crater Lake, Oregon (National Park Service).
 
 `r step_15_dropped` rows are removed, leaving `r step_15_rows` rows remaining.
 
@@ -873,11 +932,11 @@ step_16_dropped <- filter(step_data, reorder == step_counter) %>%
   pull(number_dropped)
 ```
 
-The final step of phycocyanin harmonization aggregates simultaneous observations (matching across the 26 grouping columns `parameter`, `OrganizationIdentifier`, `MonitoringLocationIdentifier`, `MonitoringLocationTypeName`, `ResolvedMonitoringLocationTypeName`, `ActivityStartDate`, `ActivityStartTime.Time`, `ActivityStartTime.TimeZoneCode`, `harmonized_tz`, `harmonized_local_time`, `harmonized_utc`, `ActivityStartDateTime`, `harmonized_top_depth_value`, `harmonized_top_depth_unit`, `harmonized_bottom_depth_value`, `harmonized_bottom_depth_unit`, `harmonized_discrete_depth_value`, `harmonized_discrete_depth_unit`, `depth_flag`, `mdl_flag`, `approx_flag`, `greater_flag`, `tier`, `field_flag`, `misc_flag`, and `harmonized_units`) into mean values (`harmonized_value`), replicate counts (`harmonized_row_count`), and coefficients of variation (`harmonized_value_cv`), tagged by `subgroup_id` for back-joining with `p3_phyco_preagg_grouped`.
+Before aggregating simultaneous observations, daily `"Mean"` records (`misc_flag = 1`) are deduplicated within organization, site, `ActivityStartDate`, `parameter`, `harmonized_units`, and the three harmonized depth values, retaining only the lowest analytical tier (`r comma(get_summary_val("misc1_dedup_dropped"))` duplicate rows removed). This drops metadata-poor duplicate daily-mean submissions such as `OREGONDEQ` Tier 2 `"FMCDL"` rows when a Tier 1 `"FMPDL"` row exists for the same site, date, parameter, unit, and depth.
 
-As with CDOM, records with `misc_flag` equal to `1` (daily means) or `2` (extreme hypertrophic or sensor-saturation ceiling exceedances) are held out from grouping and re-appended with `NA` in `subgroup_id`, `harmonized_row_count`, and `harmonized_value_cv`.
+All remaining rows (including `misc_flag` equal to `0`, `1`, and `2`) are then aggregated across the 26 grouping columns (`parameter`, `OrganizationIdentifier`, `MonitoringLocationIdentifier`, `MonitoringLocationTypeName`, `ResolvedMonitoringLocationTypeName`, `ActivityStartDate`, `ActivityStartTime.Time`, `ActivityStartTime.TimeZoneCode`, `harmonized_tz`, `harmonized_local_time`, `harmonized_utc`, `ActivityStartDateTime`, `harmonized_top_depth_value`, `harmonized_top_depth_unit`, `harmonized_bottom_depth_value`, `harmonized_bottom_depth_unit`, `harmonized_discrete_depth_value`, `harmonized_discrete_depth_unit`, `depth_flag`, `mdl_flag`, `approx_flag`, `greater_flag`, `tier`, `field_flag`, `misc_flag`, and `harmonized_units`) into mean values (`harmonized_value`), replicate counts (`harmonized_row_count`), and coefficients of variation (`harmonized_value_cv`), tagged by `subgroup_id` for back-joining with `p3_phyco_preagg_grouped`. Because `misc_flag` is one of the grouping columns, flagged and unflagged rows never mix, and `harmonized_value_cv` is set to `NA` when the group mean is `<= 0` or `harmonized_row_count == 1`.
 
-`r step_16_dropped` rows are aggregated away, leaving `r step_16_rows` rows remaining in the final harmonized phycocyanin dataset.
+`r step_16_dropped` rows are removed in deduplication and simultaneous-record aggregation, leaving `r step_16_rows` rows remaining in the final harmonized phycocyanin dataset.
 
 ```{r, fig.cap= "Bar plot showing the row count update for the current harmonization step.", echo = FALSE}
 step_data %>%

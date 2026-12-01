@@ -7,6 +7,8 @@
 change_ext <- function(file, inext, outext) {
   newfile <- gsub(inext, outext, file)
   file.rename(file, newfile)
+  repo_root <- paste0(normalizePath(getwd(), winslash = "/"), "/")
+  newfile <- sub(repo_root, "", normalizePath(newfile, winslash = "/"), fixed = TRUE)
   newfile
 }
 

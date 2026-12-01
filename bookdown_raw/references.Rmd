@@ -14,7 +14,7 @@ Bertone, E., M. A. Burford, and D. P. Hamilton. 2018. Fluorescence probes for re
 
 Brezonik, P. L., R. W. Bouchard Jr., J. C. Finlay, C. G. Griffin, L. G. Olmanson, J. P. Anderson, W. A. Arnold, and R. Hozalski. 2019. Color, chlorophyll a, and suspended solids effects on Secchi depth in lakes: implications for trophic state assessment. Ecological Applications 29: e01871. [doi:10.1002/eap.1871](https://doi.org/10.1002/eap.1871)
 
-Chorus, I., and M. Welker (eds.). 2021. Toxic Cyanobacteria in Water: A Guide to Their Public Health Consequences, Monitoring and Management, 2nd edition. CRC Press / World Health Organization.
+Chorus, I., and M. Welker (eds.). 2021. Toxic Cyanobacteria in Water: A Guide to Their Public Health Consequences, Monitoring and Management, 2nd edition. CRC Press / World Health Organization. <https://doi.org/10.1201/9781003081449>
 
 Davies-Colley, R. J., W. N. Vant, and D. G. Smith. 1993. Colour and Clarity of Natural Waters: Science and Management of Optical Water Quality, Ellis Horwood.
 
@@ -26,8 +26,6 @@ Gieskes, W. W. C., C. Veth, A. Woehrmann, and M. Graefe. 1987. Secchi disc visib
 
 Gray, John R., G.D. Glysson, L.M. Turcios, and G. E. Schwarz. "Comparability of Suspended-Sediment Concentration and Total Suspended Solids Data." Report. Water-Resources Investigations Report, 2000. USGS Publications Warehouse. <https://doi.org/10.3133/wri004191>.
 
-Horváth, H., A. W. Kovács, C. Riddick, and M. Présing. 2013. Extraction methods for phycocyanin determination in freshwater filamentous cyanobacteria and their application in a shallow lake. European Journal of Phycology 48: 278--286. <doi:10.1080/09670262.2013.821525>
-
 Hotchkiss, E. R., and T. DelSontro. 2024. Chapter 28 - Organic Carbon Cycling and Ecosystem Metabolism, p. 939--997. In I.D. Jones and J.P. Smol (eds.), Wetzel's Limnology (Fourth Edition). Academic Press.
 
 Kasinak, J.-M. E., B. M. Holt, M. F. Chislock, and A. E. Wilson. 2015. Benchtop fluorometry of phycocyanin as a rapid approach for estimating cyanobacterial biovolume. Journal of Plankton Research 37: 248--257. <doi:10.1093/plankt/fbu096>
@@ -38,13 +36,17 @@ Landau, W. M. 2021. The targets R package: a dynamic Make-like function-oriented
 
 Larson, D. W. 1972. Temperature, transparency, and phytoplankton productivity in Crater Lake, Oregon. Limnology and Oceanography 17: 410--417. [doi:10.4319/lo.1972.17.3.0410](https://doi.org/10.4319/lo.1972.17.3.0410)
 
+Mohs, T. G., K. C. Wnuk, L. E. Staub, N. C. Hall, and L. J. Wortman. 2026. In-situ Sonde-Based Phycocyanin measurements of the Contiguous United States matched with Coincident Sentinel-2 MSI Level-2A Data (2015-2024). U.S. Geological Survey data release. <https://doi.org/10.5066/P14R4MQX>
+
 Mulholland, P. J. 2003. 6 - Large-Scale Patterns in Dissolved Organic Carbon Concentration, Flux, and Sources, p. 139--159. In S.E.G. Findlay and R.L. Sinsabaugh (eds.), Aquatic Ecosystems. Academic Press.
+
+National Park Service (NPS). Crater Lake — Crater Lake National Park. <https://www.nps.gov/crla/learn/nature/crater-lake.htm>. Accessed 2026-12-01.
 
 National Water Quality Monitoring Council, United States Geological Survey (USGS), and Environmental Protection Agency (EPA). 2021. Water Quality Portal. <https://doi.org/10.5066/P9QRKUVJ>
 
 North American Lake Management Society (NALMS). Secchi Records. <https://www.nalms.org/secchidipin/monitoring-methods/the-secchi-disk/secchi-records/>. Accessed 2024-09-17.
 
-Otsuki, A., T. Omi, S. Hashimoto, M. Aizaki, and N. Takamura. 1994. HPLC fluorometric determination of natural phytoplankton phycocyanin and its usefulness as cyanobacterial biomass in highly eutrophic shallow lake. Water, Air, and Soil Pollution 76: 383--396. <doi:10.1007/BF00479712>
+Otsuki, A., T. Omi, S. Hashimoto, M. Aizaki, and N. Takamura. 1994. HPLC fluorometric determination of natural phytoplankton phycocyanin and its usefulness as cyanobacterial biomass in highly eutrophic shallow lake. Water, Air, & Soil Pollution 76: 383--396. <https://doi.org/10.1007/BF00482714>
 
 Randolph, K., J. Wilson, L. Tedesco, L. Li, D. L. Pascual, and E. Soyeux. 2008. Hyperspectral remote sensing of cyanobacteria in turbid productive water using optically active pigments, chlorophyll *a* and phycocyanin. Remote Sensing of Environment 112: 4009--4019. <doi:10.1016/j.rse.2008.06.002>
 
@@ -64,6 +66,10 @@ Wetzel, R. G. 2024. Wetzel's limnology: lake and river ecosystems, Fourth editio
 
 Yates, C. A. and others. 2023. Determining patterns in the composition of dissolved organic matter in fresh waters according to land use and management. Biogeochemistry 164: 143–162. [doi:10.1007/s10533-022-00964-2](https://doi.org/10.1007/s10533-022-00964-2)
 
-Zamyadi, A., N. McQuaid, M. Prévost, and S. Dorner. 2012. Monitoring of potentially toxic cyanobacteria using an online multi-probe in drinking water sources. Journal of Environmental Monitoring 14: 579--588. <doi:10.1039/c1em10819k>
+YSI Incorporated. 2009. 6-Series Multiparameter Water Quality Sondes User Manual (Rev. J). <https://www.ysi.com/file%20library/documents/manuals/069300-ysi-6-series-manual-revj.pdf>. Accessed 2026-12-01.
+
+YSI Incorporated. Total Algae PC Phycocyanin Sensor for Water Monitoring (EXO TAL-PC Specifications). <https://www.ysi.com/exo/talpc>. Accessed 2026-12-01.
+
+Zamyadi, A., N. McQuaid, S. Dorner, D. F. Bird, M. Burch, P. Baker, P. Hobson, and M. Prévost. 2012. Cyanobacterial detection using in vivo fluorescence probes: Managing interferences for improved decision-making. Journal AWWA 104(8): E466--E479. <https://doi.org/10.5942/jawwa.2012.104.0114>
 
 Zimba, P. V. 2012. An improved phycobilin extraction method. Harmful Algae 17: 35--39. <doi:10.1016/j.hal.2012.02.009>
