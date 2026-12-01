@@ -33,7 +33,7 @@ config_targets <- list(
   tar_target(
     name = p0_harmonization_config,
     # The config package does not like to be used with library()
-    command = config::get(config = "local_mode"),
+    command = config::get(config = Sys.getenv("R_CONFIG_ACTIVE", unset = "local_mode")),
     cue = tar_cue("always")
   ),
   
