@@ -18,7 +18,9 @@
 #' @returns
 #' A named list of file paths to outputs generated during harmonization:
 #' `phyco_param_drop_record_path`, `phyco_tiering_record_path`,
-#' `phyco_misc_flag_table_path`, `phyco_grouped_preagg_path`,
+#' `phyco_misc_flag_table_path`, `phyco_paired_ratio_table_path`,
+#' `phyco_ca_bvr_check_path`, `phyco_mdl_summary_path`,
+#' `phyco_final_summary_path`, `phyco_grouped_preagg_path`,
 #' `phyco_harmonized_path`, and `compiled_drops_path`.
 #'
 harmonize_phyco <- function(raw_phyco, p_codes){
@@ -74,10 +76,37 @@ harmonize_phyco <- function(raw_phyco, p_codes){
   
   # Grab the column names of the incoming dataset
   raw_names <- names(raw_phyco)
-  
+
+  # B7: Write integer-fraction check for CA_BVR by year and unit
+  ca_bvr_check_out_path <- "3_harmonize/out/phyco_ca_bvr_integer_check.csv"
+  raw_phyco %>%
+    filter(OrganizationIdentifier == "CA_BVR") %>%
+    group_by(year, ResultMeasure.MeasureUnitCode) %>%
+    summarize(
+      n_rows = n(),
+      n_numeric = sum(!is.na(ResultMeasureValue)),
+      n_integer = sum(!is.na(ResultMeasureValue) &
+                        ResultMeasureValue == floor(ResultMeasureValue)),
+      pct_integer = round(100 * n_integer / n_numeric, 2),
+      max_value = if_else(
+        n_numeric > 0,
+        suppressWarnings(max(ResultMeasureValue, na.rm = TRUE)),
+        NA_real_
+      ),
+      .groups = "drop"
+    ) %>%
+    arrange(year, ResultMeasure.MeasureUnitCode) %>%
+    write_csv(file = ca_bvr_check_out_path)
+
+  # Record span-date recovery counts per organization prior to filtering
+  span_date_fix_summary <- raw_phyco %>%
+    filter(!is.na(span_date_fix)) %>%
+    count(OrganizationIdentifier, span_date_fix, name = "n")
+
   # Join USGS p-codes, recover missing measure units from detection limit
-  # metadata, and filter media, blanks, periphyton, non-target pigments,
-  # known unit-misfiled batches, and non-mean daily summary statistics
+  # metadata, relabel CA_BVR 2021-2022 mislabeled cell-density units to #/mL,
+  # and filter media, blanks, periphyton, non-target pigments, non-mean daily
+  # summary statistics, and undated multi-day span records.
   lab_method_pattern <- paste0(
     c("Otsuki", "Kasinak", "Zimba", "Horvath", "Sarada", "Bennett",
       "Phycobiliproteins,wf", "Phycocyanin, wf", "MCGLYNN METHOD-PC",
@@ -102,6 +131,22 @@ harmonize_phyco <- function(raw_phyco, p_codes){
         na_if(trimws(ResultMeasure.MeasureUnitCode), ""),
         na_if(trimws(DetectionQuantitationLimitMeasure.MeasureUnitCode), "")
       ),
+      # CA_BVR 2021-2022 submitted integer cell-density counts (#/mL) under
+      # ug/L prior to updating WQX unit codes to #/mL in 2023; relabel to #/mL
+      is_ca_bvr_mislabeled = OrganizationIdentifier == "CA_BVR" &
+        year %in% c(2021, 2022) &
+        ResultMeasure.MeasureUnitCode %in% c("ug/L", "ug/l"),
+      ResultMeasure.MeasureUnitCode = if_else(
+        is_ca_bvr_mislabeled,
+        "#/mL",
+        ResultMeasure.MeasureUnitCode
+      ),
+      DetectionQuantitationLimitMeasure.MeasureUnitCode = if_else(
+        is_ca_bvr_mislabeled &
+          DetectionQuantitationLimitMeasure.MeasureUnitCode %in% c("ug/L", "ug/l"),
+        "#/mL",
+        DetectionQuantitationLimitMeasure.MeasureUnitCode
+      ),
       is_water_media = (ActivityMediaSubdivisionName %in%
                           c("Surface Water", "Water", "Estuary") |
                           is.na(ActivityMediaSubdivisionName)) &
@@ -115,13 +160,16 @@ harmonize_phyco <- function(raw_phyco, p_codes){
                   parameter_name_description),
         ignore.case = TRUE
       ),
-      # CA_BVR 2021-2022 submitted integer cell-density counts (#/mL) under
-      # ug/L prior to updating WQX unit codes to #/mL in 2023
-      is_mislabeled_unit_batch = OrganizationIdentifier == "CA_BVR" &
-        year %in% c(2021, 2022) &
-        ResultMeasure.MeasureUnitCode %in% c("ug/L", "ug/l"),
       is_valid_stat = is.na(StatisticalBaseCode) |
         StatisticalBaseCode %in% c("Mean"),
+      is_undated_span = coalesce(span_date_fix, "") == "undated",
+      drop_reason = case_when(
+        !is_water_media ~ "Media, blank, or periphyton",
+        is_non_phyco ~ "Non-target pigment",
+        !is_valid_stat ~ "Daily statistic other than mean",
+        is_undated_span ~ "Undated multi-day span record",
+        .default = NA_character_
+      ),
       is_mass_unit = ResultMeasure.MeasureUnitCode %in% c(
         "ug/l", "ug/L", "mg/m3", "ppb", "mg/l", "mg/L", "ppm",
         "ug/ml", "ug/mL", "mg/cm3"
@@ -172,17 +220,17 @@ harmonize_phyco <- function(raw_phyco, p_codes){
   }
   
   phyco <- phyco_narrowed %>%
-    filter(is_water_media, !is_non_phyco, !is_mislabeled_unit_batch, is_valid_stat) %>%
-    select(-is_water_media, -is_non_phyco, -is_mislabeled_unit_batch,
-           -is_valid_stat, -is_mass_unit, -is_lab_assay)
+    filter(is.na(drop_reason)) %>%
+    select(-is_ca_bvr_mislabeled, -is_water_media, -is_non_phyco,
+           -is_valid_stat, -is_undated_span, -drop_reason,
+           -is_mass_unit, -is_lab_assay)
   
   param_drop_record_out_path <- "3_harmonize/out/phyco_param_drop_record.csv"
   
   write_csv(
     x = phyco_narrowed %>%
-      filter(!(is_water_media & !is_non_phyco &
-                 !is_mislabeled_unit_batch & is_valid_stat)) %>%
-      count(CharacteristicName, ResultAnalyticalMethod.MethodName,
+      filter(!is.na(drop_reason)) %>%
+      count(drop_reason, CharacteristicName, ResultAnalyticalMethod.MethodName,
             USGSPCode, ResultAnalyticalMethod.MethodIdentifier,
             ResultAnalyticalMethod.MethodIdentifierContext,
             ResultMeasure.MeasureUnitCode, ResultSampleFractionText) %>%
@@ -248,8 +296,10 @@ harmonize_phyco <- function(raw_phyco, p_codes){
   
   # Fail phrases checked across comment, condition, and original value fields.
   # Bare "unstable" is excluded so valid records noting unrelated DO probe drift
-  # remain intact, while biofouling pre-clean audits and non-deployed checks
-  # are removed per USGS TM 1-D3.
+  # remain intact. Readings taken before sensor cleaning are excluded because
+  # they include fouling. ActivityCommentText phrase matching is restricted to
+  # laboratory Phycocyanin rows so bottle log-in notes do not drop co-located
+  # sensor records.
   fail_text <- c(
     "beyond accept", "cancelled", "contaminat", "error", "fail", "improper",
     "instrument down", "interference", "invalid", "no result", "no sample",
@@ -261,7 +311,7 @@ harmonize_phyco <- function(raw_phyco, p_codes){
     "wiper not parked", "sonde out of water", "sonde stopped recording",
     "not logging", "not recording", "not deployed", "audit at streambank",
     "preclean", "pre-clean", "readings will not settle", "reading high on bga",
-    "stopped working", "not working", "off scale", "censored"
+    "stopped working", "not working", "off scale"
   )
   
   disqual_codes <- c("FQC", "R", "SUS", "QCI")
@@ -276,10 +326,15 @@ harmonize_phyco <- function(raw_phyco, p_codes){
       .x = .,
       .f = ~ {
         col_name <- .x
+        col_df <- if (col_name == "ActivityCommentText") {
+          phyco %>% filter(parameter == "Phycocyanin")
+        } else {
+          phyco
+        }
         map_df(
           .x = fail_text,
           .f = ~ {
-            hit_count <- phyco %>%
+            hit_count <- col_df %>%
               filter(grepl(pattern = .x,
                            x = !!sym(col_name),
                            ignore.case = TRUE)) %>%
@@ -313,15 +368,21 @@ harmonize_phyco <- function(raw_phyco, p_codes){
     )
   )
   
+  fail_pattern <- paste0(fail_text, collapse = "|")
+
   phyco_fails_removed <- phyco %>%
     filter(
       !(coalesce(trimws(MeasureQualifierCode), "") %in% disqual_codes),
+      !(parameter == "Phycocyanin" &
+          grepl(pattern = fail_pattern,
+                x = ActivityCommentText,
+                ignore.case = TRUE)),
       if_all(
-        .cols = c(ActivityCommentText, ResultLaboratoryCommentText,
+        .cols = c(ResultLaboratoryCommentText,
                   ResultCommentText, ResultMeasureValue_original,
                   ResultDetectionConditionText),
         .fns = ~ !grepl(
-          pattern = paste0(fail_text, collapse = "|"),
+          pattern = fail_pattern,
           x = .x,
           ignore.case = TRUE
         )
@@ -347,7 +408,7 @@ harmonize_phyco <- function(raw_phyco, p_codes){
   
   non_detect_text <- "non-detect|not detect|non detect|undetect|below|Present <QL"
   
-  mdl_updates <- phyco_fails_removed %>%
+  mdl_candidates <- phyco_fails_removed %>%
     filter(
       is.na(ResultMeasureValue) |
         (ResultMeasureValue == 0 &
@@ -385,22 +446,37 @@ harmonize_phyco <- function(raw_phyco, p_codes){
         ResultMeasure.MeasureUnitCode
       ),
       mdl_num = suppressWarnings(as.numeric(mdl_vals)),
-      half = ifelse(!is.na(mdl_num) & mdl_num > 0, mdl_num / 2, NA_real_)
+      mdl_mass_conv = case_when(
+        mdl_units %in% c("mg/l", "mg/L", "ppm", "ug/ml", "ug/mL") ~ 1000,
+        mdl_units %in% c("ug/l", "ug/L", "mg/m3", "ppb") ~ 1,
+        mdl_units == "mg/cm3" ~ 1000000,
+        .default = NA_real_
+      ),
+      mdl_ug_l = if_else(
+        parameter %in% c("Phycocyanin", "Phycocyanin (probe)", "Unmapped unit"),
+        mdl_num * mdl_mass_conv,
+        NA_real_
+      )
     )
-  
-  mdl_updates$std_value <- with(mdl_updates, suppressWarnings(runif(nrow(mdl_updates), 0, half)))
+
+  # B1: Drop non-detects for mass parameters when the reporting limit >= 100 ug/L
+  high_mdl_indices <- mdl_candidates %>%
+    filter(!is.na(mdl_ug_l) & mdl_ug_l >= 100) %>%
+    pull(index)
+
+  mdl_updates <- mdl_candidates %>%
+    filter(!(index %in% high_mdl_indices), !is.na(mdl_num), mdl_num > 0) %>%
+    mutate(half = mdl_num / 2)
+
+  mdl_updates$std_value <- with(mdl_updates, runif(nrow(mdl_updates), 0, half))
   mdl_updates$std_value[is.nan(mdl_updates$std_value)] <- NA
-  
+
   mdl_updates <- mdl_updates %>%
     select(index, std_value, mdl_vals, mdl_units) %>%
     filter(!is.na(std_value))
   
-  print(paste(
-    round((nrow(mdl_updates)) / nrow(phyco_fails_removed) * 100, 1),
-    "% of samples had values listed as being below a detection limit"
-  ))
-  
   phyco_mdls_added <- phyco_fails_removed %>%
+    filter(!(index %in% high_mdl_indices)) %>%
     left_join(x = ., y = mdl_updates, by = "index") %>%
     mutate(
       harmonized_value = ifelse(index %in% mdl_updates$index, std_value, ResultMeasureValue),
@@ -415,6 +491,11 @@ harmonize_phyco <- function(raw_phyco, p_codes){
         .default = 0
       )
     )
+
+  print(paste(
+    round((nrow(mdl_updates)) / nrow(phyco_mdls_added) * 100, 1),
+    "% of surviving samples had values listed as being below a detection limit"
+  ))
   
   dropped_mdls <- tibble(
     step = "phyco harmonization",
@@ -488,7 +569,8 @@ harmonize_phyco <- function(raw_phyco, p_codes){
         grepl("above|exceed|greater",
               coalesce(ResultDetectionConditionText, ""),
               ignore.case = TRUE) &
-          !is.na(DetectionQuantitationLimitMeasure.MeasureValue) ~
+          !is.na(DetectionQuantitationLimitMeasure.MeasureValue) &
+          suppressWarnings(as.numeric(DetectionQuantitationLimitMeasure.MeasureValue)) > 0 ~
           suppressWarnings(as.numeric(DetectionQuantitationLimitMeasure.MeasureValue)),
         .default = NA_real_
       ),
@@ -526,18 +608,21 @@ harmonize_phyco <- function(raw_phyco, p_codes){
   gc()
   
   
-  # Remove remaining NAs and negative values --------------------------------
-  
+  # Remove remaining NAs and negative non-sensor values --------------------
+  # Retain negative baseline-noise readings for Phycocyanin (probe) and
+  # Phycocyanin relative fluorescence; drop negatives for lab Phycocyanin and
+  # cell density, and drop unresolved NA/NaN measurements.
   phyco_no_na <- phyco_harmonized_values %>%
     filter(
       !is.na(harmonized_value),
       !is.nan(harmonized_value),
-      harmonized_value >= 0
+      (parameter %in% c("Phycocyanin (probe)", "Phycocyanin relative fluorescence")) |
+        harmonized_value >= 0
     )
   
   dropped_na <- tibble(
     step = "phyco harmonization",
-    reason = "Dropped unresolved NAs and negative values",
+    reason = "Dropped unresolved NAs and negative lab/cell-density measurements",
     short_reason = "Unresolved NAs",
     number_dropped = nrow(phyco_harmonized_values) - nrow(phyco_no_na),
     n_rows = nrow(phyco_no_na),
@@ -839,14 +924,15 @@ harmonize_phyco <- function(raw_phyco, p_codes){
   
   # Filter and tier analytical methods --------------------------------------
   
-  # Tier 0 (Restrictive): Verified extractive laboratory phycocyanin assays in
-  #   ug/L with documented aqueous extraction and cell-lysis/spectral protocols
-  #   (Otsuki et al. 1994, Zimba 2012, Horvath et al. 2013, Kasinak et al. 2015)
-  # Tier 1 (Narrowed): Documented laboratory optical assays lacking verified
-  #   extraction comparability, OR documented in situ optical sensor platforms/
-  #   USGS sensor p-codes across probe ug/L, RFU/IVFU, and #/mL
-  # Tier 2 (Inclusive): Missing/generic methods, acetone Chl-a methods (EPA 445)
-  #   that denature phycobiliproteins, or unverified 0.5 mg/L LRL HPLC entries
+  # Tier 0 (Restrictive): Non-Preliminary extractive laboratory phycocyanin
+  #   assays in ug/L with a named aqueous extraction method (SP012, FL083,
+  #   USGS PHYCOCYANIN, 2338.22A, or matched extraction text).
+  # Tier 1 (Narrowed): Other extractive lab records (p-code 52905 without a
+  #   named method, or Preliminary-status records), documented lab optical
+  #   assays (MCGLYNN METHOD-PC, FLUOROMETRY), OR documented in situ optical
+  #   sensors/USGS sensor p-codes across probe ug/L, RFU/IVFU, and #/mL.
+  # Tier 2 (Inclusive): Missing/generic methods or chlorophyll-a methods
+  #   (EPA 445 / 445.0).
   
   documented_sensor_pattern <- paste0(
     c("\\bYSI\\b", "\\bEXO[0-9]*\\b", "\\b6131\\b", "\\b6600\\b", "\\bProDSS\\b",
@@ -876,23 +962,28 @@ harmonize_phyco <- function(raw_phyco, p_codes){
       ),
       is_unverified_hplc = coalesce(ResultAnalyticalMethod.MethodIdentifier, "") ==
         "PHYCOCYANIN-MDEQ-WQ",
-      is_extractive_lab = parameter == "Phycocyanin" &
+      has_named_extractive_method = (ResultAnalyticalMethod.MethodIdentifier %in%
+                                       c("SP012", "FL083", "USGS PHYCOCYANIN", "2338.22A")) |
+        grepl(
+          pattern = "Otsuki|Kasinak|Zimba|Horvath|Sarada|fbu096|GF/F filter",
+          x = paste(ResultAnalyticalMethod.MethodName,
+                    MethodDescriptionText,
+                    ResultCommentText),
+          ignore.case = TRUE
+        ),
+      is_tier0_extractive = parameter == "Phycocyanin" &
         !is_chl_method &
         !is_unverified_hplc &
-        (
-          (USGSPCode %in% "52905") |
-            (ResultAnalyticalMethod.MethodIdentifier %in%
-               c("SP012", "FL083", "USGS PHYCOCYANIN", "2338.22A")) |
-            grepl(
-              pattern = "Otsuki|Kasinak|Zimba|Horvath|Sarada|fbu096|GF/F filter",
-              x = paste(ResultAnalyticalMethod.MethodName,
-                        MethodDescriptionText,
-                        ResultCommentText),
-              ignore.case = TRUE
-            )
-        ),
+        has_named_extractive_method &
+        !(ResultStatusIdentifier %in% "Preliminary"),
+      is_extractive_tier1 = parameter == "Phycocyanin" &
+        !is_chl_method &
+        !is_unverified_hplc &
+        ((USGSPCode %in% "52905") | has_named_extractive_method) &
+        !is_tier0_extractive,
       is_doc_lab_optical = parameter == "Phycocyanin" &
-        !is_extractive_lab &
+        !is_tier0_extractive &
+        !is_extractive_tier1 &
         !is_chl_method &
         !is_unverified_hplc &
         (
@@ -925,12 +1016,13 @@ harmonize_phyco <- function(raw_phyco, p_codes){
             )
         ),
       tier = case_when(
-        is_extractive_lab ~ 0,
-        is_doc_lab_optical | is_documented_sensor ~ 1,
+        is_tier0_extractive ~ 0,
+        is_extractive_tier1 | is_doc_lab_optical | is_documented_sensor ~ 1,
         .default = 2
       )
     ) %>%
-    select(-is_chl_method, -is_unverified_hplc, -is_extractive_lab,
+    select(-is_chl_method, -is_unverified_hplc, -has_named_extractive_method,
+           -is_tier0_extractive, -is_extractive_tier1,
            -is_doc_lab_optical, -is_documented_sensor)
   
   tiering_record <- tiered_methods_phyco %>%
@@ -994,12 +1086,6 @@ harmonize_phyco <- function(raw_phyco, p_codes){
   
   field_flagged_phyco <- tiered_methods_phyco %>%
     mutate(
-      coll_text_all = paste(
-        ActivityTypeCode,
-        SampleCollectionMethod.MethodName,
-        SampleCollectionEquipmentName,
-        ResultCommentText
-      ),
       coll_text_meta = paste(
         ActivityTypeCode,
         SampleCollectionMethod.MethodName,
@@ -1016,7 +1102,7 @@ harmonize_phyco <- function(raw_phyco, p_codes){
                 ignore.case = TRUE) ~ 1,
         parameter == "Phycocyanin" & is_comp_pump ~ 1,
         parameter == "Phycocyanin" &
-          grepl(discrete_lab_pattern, coll_text_all,
+          grepl(discrete_lab_pattern, coll_text_meta,
                 ignore.case = TRUE, perl = TRUE) ~ 0,
         parameter == "Phycocyanin" ~ 2,
         parameter != "Phycocyanin" &
@@ -1030,7 +1116,7 @@ harmonize_phyco <- function(raw_phyco, p_codes){
         .default = 2
       )
     ) %>%
-    select(-coll_text_all, -coll_text_meta, -is_comp_pump)
+    select(-coll_text_meta, -is_comp_pump)
   
   print(paste0(
     "Rows removed while assigning field flags: ",
@@ -1051,20 +1137,21 @@ harmonize_phyco <- function(raw_phyco, p_codes){
   
   # misc_flag definitions for phycocyanin:
   # 0 = discrete/instantaneous observation within linear calibration bounds
-  # 1 = daily "Mean" statistical summary (held out from replicate averaging)
-  # 2 = extreme hypertrophic / sensor saturation-ceiling exceedance
-  #     (> 1,000 ug/L for extractive lab Phycocyanin, > 100 ug/L for in situ
-  #     Phycocyanin (probe), > 100 RFU, > 200 IVFU, or > 280,000 #/mL); held out
-  #     from simultaneous replicate averaging matching AquaMatch convention
+  # 1 = daily "Mean" statistical summary (StatisticalBaseCode == "Mean" with
+  #     non-missing ActivityEndDate)
+  # 2 = screening or manufacturer range-ceiling exceedance:
+  #     > 1,000 ug/L for extractive lab Phycocyanin (project screening limit),
+  #     > 100 ug/L for Phycocyanin (probe) and > 100 RFU (YSI EXO TAL-PC spec),
+  #     > 100 IVFU and > 280,000 #/mL (YSI 6131 approximate range)
   misc_flagged_phyco <- field_flagged_phyco %>%
     mutate(
       misc_flag = case_when(
         (parameter == "Phycocyanin" & harmonized_value > 1000) |
           (parameter == "Phycocyanin (probe)" & harmonized_value > 100) |
           (harmonized_units == "RFU" & harmonized_value > 100) |
-          (harmonized_units == "IVFU" & harmonized_value > 200) |
+          (harmonized_units == "IVFU" & harmonized_value > 100) |
           (harmonized_units == "#/mL" & harmonized_value > 280000) ~ 2,
-        StatisticalBaseCode %in% "Mean" ~ 1,
+        (StatisticalBaseCode %in% "Mean" & !is.na(ActivityEndDate)) ~ 1,
         .default = 0
       )
     )
@@ -1088,13 +1175,13 @@ harmonize_phyco <- function(raw_phyco, p_codes){
   
   # Unrealistic values ------------------------------------------------------
   
-  # Apply modality-specific physical upper bounds:
-  # - Extractive lab Phycocyanin > 50,000 ug/L (preserves diluted bloom/scum
-  #   extracts up to 41,000 ug/L under misc_flag = 2)
-  # - In situ Phycocyanin (probe) > 5,000 ug/L (above commercial fluorometer
-  #   saturation ceilings; removes unit-entry errors such as 19,900 ug/L)
+  # Apply dataset-specific screening upper bounds:
+  # - Extractive lab Phycocyanin > 50,000 ug/L (retains twelve preliminary
+  #   USGS-CA values between 1,400 and 41,000 ug/L with misc_flag = 2)
+  # - In situ Phycocyanin (probe) > 5,000 ug/L (removes five POMO989_WQX
+  #   values from 5,132 to 42,626 ug/L and one USGS-OH value of 19,900 ug/L)
   # - Relative fluorescence > 2,000 RFU/IVFU; cell density > 10,000,000 #/mL
-  # - Depths > 592 m (maximum US lake depth, Crater Lake OR)
+  # - Depths > 592 m (Crater Lake, OR; National Park Service)
   realistic_phyco <- misc_flagged_phyco %>%
     filter(
       !(parameter == "Phycocyanin" & harmonized_value > 50000),
@@ -1116,10 +1203,87 @@ harmonize_phyco <- function(raw_phyco, p_codes){
   )
   
   
+  # Paired probe/lab vs RFU ratio table (before aggregation) ----------------
+
+  paired_inst <- realistic_phyco %>%
+    filter(is.na(StatisticalBaseCode), harmonized_value > 0) %>%
+    mutate(
+      ratio_class = case_when(
+        parameter == "Phycocyanin (probe)" ~ "probe_ugL",
+        parameter == "Phycocyanin" ~ "lab_ugL",
+        harmonized_units == "RFU" ~ "RFU",
+        .default = NA_character_
+      )
+    ) %>%
+    filter(!is.na(ratio_class)) %>%
+    group_by(
+      OrganizationIdentifier, MonitoringLocationIdentifier,
+      ActivityStartDate, ActivityStartTime.Time,
+      harmonized_discrete_depth_value, ratio_class
+    ) %>%
+    summarize(mean_val = mean(harmonized_value), .groups = "drop") %>%
+    pivot_wider(names_from = ratio_class, values_from = mean_val)
+
+  build_ratio_block <- function(df, target_col, label) {
+    if (!(target_col %in% names(df)) || !("RFU" %in% names(df))) {
+      return(tibble())
+    }
+    df %>%
+      filter(!is.na(.data[[target_col]]), !is.na(RFU),
+             .data[[target_col]] > 0, RFU > 0) %>%
+      mutate(ratio = .data[[target_col]] / RFU) %>%
+      group_by(OrganizationIdentifier) %>%
+      summarize(
+        comparison = label,
+        n_pairs = n(),
+        median_ratio = round(median(ratio), 2),
+        p25_ratio = round(as.numeric(quantile(ratio, 0.25)), 2),
+        p75_ratio = round(as.numeric(quantile(ratio, 0.75)), 2),
+        r2 = if_else(
+          n() >= 2 & sd(.data[[target_col]]) > 0 & sd(RFU) > 0,
+          round(suppressWarnings(cor(.data[[target_col]], RFU)^2), 3),
+          NA_real_
+        ),
+        .groups = "drop"
+      ) %>%
+      select(comparison, OrganizationIdentifier, n_pairs,
+             median_ratio, p25_ratio, p75_ratio, r2)
+  }
+
+  paired_ratio_table <- bind_rows(
+    build_ratio_block(paired_inst, "probe_ugL", "Probe ug/L vs RFU"),
+    build_ratio_block(paired_inst, "lab_ugL", "Lab ug/L vs RFU")
+  ) %>%
+    arrange(comparison, desc(n_pairs), OrganizationIdentifier)
+
+  paired_ratio_table_out_path <- "3_harmonize/out/phyco_paired_ratio_table.csv"
+  write_csv(x = paired_ratio_table, file = paired_ratio_table_out_path)
+
+
   # Aggregate simultaneous records ------------------------------------------
-  
-  grouped_phyco <- realistic_phyco %>%
-    filter(misc_flag == 0) %>%
+
+  # A5: Before aggregation, among misc_flag == 1 daily means only, retain the
+  # lowest-tier row(s) per site-date-parameter-unit-depth key to eliminate
+  # metadata-poor duplicate submissions (e.g., OREGONDEQ FMCDL vs FMPDL).
+  misc1_dedup <- realistic_phyco %>%
+    filter(misc_flag == 1) %>%
+    group_by(
+      OrganizationIdentifier, MonitoringLocationIdentifier, ActivityStartDate,
+      parameter, harmonized_units,
+      harmonized_top_depth_value, harmonized_bottom_depth_value,
+      harmonized_discrete_depth_value
+    ) %>%
+    filter(tier == min(tier)) %>%
+    ungroup()
+
+  n_misc1_dedup_dropped <- sum(realistic_phyco$misc_flag == 1) - nrow(misc1_dedup)
+
+  preagg_phyco <- bind_rows(
+    realistic_phyco %>% filter(misc_flag != 1),
+    misc1_dedup
+  )
+
+  grouped_phyco <- preagg_phyco %>%
     group_by(
       parameter, OrganizationIdentifier, MonitoringLocationIdentifier,
       MonitoringLocationTypeName, ResolvedMonitoringLocationTypeName,
@@ -1146,7 +1310,7 @@ harmonize_phyco <- function(raw_phyco, p_codes){
     ) %>%
     write_feather(path = grouped_phyco_out_path)
   
-  no_simul_phyco_partial <- grouped_phyco %>%
+  no_simul_phyco <- grouped_phyco %>%
     group_by(subgroup_id, .add = TRUE) %>%
     summarize(
       harmonized_row_count = n(),
@@ -1154,32 +1318,90 @@ harmonize_phyco <- function(raw_phyco, p_codes){
       harmonized_value = mean(harmonized_value),
       lon = unique(lon)[1],
       lat = unique(lat)[1],
-      datum = unique(datum)[1]
+      datum = unique(datum)[1],
+      .groups = "drop"
     ) %>%
     mutate(
       harmonized_value_cv = if_else(
-        harmonized_row_count > 1 & harmonized_value == 0,
-        0,
+        harmonized_row_count <= 1 | harmonized_value <= 0,
+        NA_real_,
         harmonized_value_sd / harmonized_value
       )
     ) %>%
-    ungroup() %>%
     select(-harmonized_value_sd) %>%
     relocate(
       c(subgroup_id, harmonized_row_count, harmonized_units,
         harmonized_value, harmonized_value_cv, lat, lon, datum),
       .after = misc_flag
     )
+
+  # Write computed MDL and final summary tables for chapter/reporting
+  mdl_summary_out_path <- "3_harmonize/out/phyco_mdl_summary.csv"
+  no_simul_phyco %>%
+    filter(mdl_flag == 1) %>%
+    count(parameter, tier, OrganizationIdentifier, name = "n_imputed") %>%
+    arrange(parameter, tier, desc(n_imputed)) %>%
+    write_csv(file = mdl_summary_out_path)
+
+  usgs_ny_t0_reps_preagg <- grouped_phyco %>%
+    ungroup() %>%
+    filter(OrganizationIdentifier == "USGS-NY",
+           tier == 0,
+           grepl("Replicate", coalesce(ActivityTypeCode, ""), ignore.case = TRUE)) %>%
+    nrow()
+
+  usgs_ny_t0_reps_final <- grouped_phyco %>%
+    ungroup() %>%
+    filter(OrganizationIdentifier == "USGS-NY",
+           tier == 0,
+           grepl("Replicate", coalesce(ActivityTypeCode, ""), ignore.case = TRUE)) %>%
+    distinct(subgroup_id) %>%
+    nrow()
+
+  final_summary_out_path <- "3_harmonize/out/phyco_final_summary.csv"
+  bind_rows(
+    span_date_fix_summary %>%
+      transmute(metric = "span_date_fix",
+                group = paste(OrganizationIdentifier, span_date_fix, sep = "|"),
+                value = n),
+    tibble(metric = "rpi_distinct_dates_final",
+           group = "RPI",
+           value = no_simul_phyco %>%
+             filter(OrganizationIdentifier == "RPI") %>%
+             pull(ActivityStartDate) %>%
+             n_distinct()),
+    tibble(metric = "misc1_dedup_dropped",
+           group = "all",
+           value = n_misc1_dedup_dropped),
+    tibble(metric = "usgs_ny_t0_reps_preagg",
+           group = "USGS-NY",
+           value = usgs_ny_t0_reps_preagg),
+    tibble(metric = "usgs_ny_t0_reps_final",
+           group = "USGS-NY",
+           value = usgs_ny_t0_reps_final),
+    no_simul_phyco %>%
+      count(tier, name = "value") %>%
+      transmute(metric = "final_tier_count", group = as.character(tier), value),
+    no_simul_phyco %>%
+      filter(harmonized_value < 0) %>%
+      count(parameter, name = "value") %>%
+      transmute(metric = "final_negative_count", group = parameter, value),
+    no_simul_phyco %>%
+      count(misc_flag, name = "value") %>%
+      transmute(metric = "final_misc_flag_count", group = as.character(misc_flag), value),
+    no_simul_phyco %>%
+      count(field_flag, name = "value") %>%
+      transmute(metric = "final_field_flag_count", group = as.character(field_flag), value),
+    tibble(metric = "preagg_mdl_imputed",
+           group = "all",
+           value = sum(preagg_phyco$mdl_flag == 1)),
+    tibble(metric = "final_mdl_imputed",
+           group = "all",
+           value = sum(no_simul_phyco$mdl_flag == 1))
+  ) %>%
+    write_csv(file = final_summary_out_path)
   
-  no_simul_phyco <- no_simul_phyco_partial %>%
-    bind_rows(
-      .,
-      realistic_phyco %>%
-        filter(misc_flag != 0) %>%
-        select(any_of(names(no_simul_phyco_partial)))
-    )
-  
-  rm(grouped_phyco)
+  rm(grouped_phyco, preagg_phyco, misc1_dedup)
   gc()
   
   # Post-aggregation diagnostic plots
@@ -1353,6 +1575,10 @@ harmonize_phyco <- function(raw_phyco, p_codes){
     phyco_param_drop_record_path = param_drop_record_out_path,
     phyco_tiering_record_path = tiering_record_out_path,
     phyco_misc_flag_table_path = misc_flag_table_out_path,
+    phyco_paired_ratio_table_path = paired_ratio_table_out_path,
+    phyco_ca_bvr_check_path = ca_bvr_check_out_path,
+    phyco_mdl_summary_path = mdl_summary_out_path,
+    phyco_final_summary_path = final_summary_out_path,
     phyco_grouped_preagg_path = grouped_phyco_out_path,
     phyco_harmonized_path = data_out_path,
     compiled_drops_path = documented_drops_out_path

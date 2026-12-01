@@ -1,0 +1,10 @@
+parameter,tier,OrganizationIdentifier,n_imputed
+Phycocyanin,0,EPA_R7_WQX,87
+Phycocyanin,1,USGS-NV,9
+Phycocyanin,1,USGS-CA,8
+Phycocyanin,1,MASSDEP,1
+Phycocyanin,2,AZDEQ_SW,28
+Phycocyanin (probe),1,USGS-KS,43
+Phycocyanin relative fluorescence,1,OREGONDEQ,3077
+Phycocyanin relative fluorescence,1,USGS-KS,6
+Phycocyanin relative fluorescence,1,USGS-NV,4

@@ -1,8 +1,9 @@
-CharacteristicName,ResultAnalyticalMethod.MethodName,USGSPCode,ResultAnalyticalMethod.MethodIdentifier,ResultAnalyticalMethod.MethodIdentifierContext,ResultMeasure.MeasureUnitCode,ResultSampleFractionText,n
-Phycocyanin (probe),NA,NA,NA,NA,ug/L,NA,60113
-Phycocyanin (probe relative fluorescence),Multiparameter Water Quality Sonde,NA,EXO WQ sonde,YSI,RFU,NA,10245
-Phycocyanin (probe relative fluorescence),NA,NA,NA,NA,RFU,NA,9728
-Phycocyanin,NA,NA,NA,NA,ug/L,NA,3253
-Phycocyanin,Multiparameter Water Quality Sonde,NA,EXO WQ sonde,YSI,RFU,NA,260
-Phycocyanin,Phycocyanin in Water by Fluorometry,NA,FLUOROMETRY,MASSDEP,mg/m3,None,3
-Phycocyanins,NA,32319,NA,NA,ug/l,Total,1
+drop_reason,CharacteristicName,ResultAnalyticalMethod.MethodName,USGSPCode,ResultAnalyticalMethod.MethodIdentifier,ResultAnalyticalMethod.MethodIdentifierContext,ResultMeasure.MeasureUnitCode,ResultSampleFractionText,n
+Non-target pigment,Phycocyanin (probe),NA,NA,NA,NA,ug/L,NA,60113
+Daily statistic other than mean,Phycocyanin (probe relative fluorescence),Multiparameter Water Quality Sonde,NA,EXO WQ sonde,YSI,RFU,NA,10234
+Daily statistic other than mean,Phycocyanin (probe relative fluorescence),NA,NA,NA,NA,RFU,NA,9728
+Daily statistic other than mean,Phycocyanin,NA,NA,NA,NA,ug/L,NA,2494
+Daily statistic other than mean,Phycocyanin,Multiparameter Water Quality Sonde,NA,EXO WQ sonde,YSI,RFU,NA,260
+"Media, blank, or periphyton",Phycocyanin (probe relative fluorescence),Multiparameter Water Quality Sonde,NA,EXO WQ sonde,YSI,RFU,NA,11
+"Media, blank, or periphyton",Phycocyanin,Phycocyanin in Water by Fluorometry,NA,FLUOROMETRY,MASSDEP,mg/m3,None,3
+"Media, blank, or periphyton",Phycocyanins,NA,32319,NA,NA,ug/l,Total,1

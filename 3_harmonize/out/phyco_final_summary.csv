@@ -1,0 +1,20 @@
+metric,group,value
+span_date_fix,MARSHALL_UNIV_NRES|corrected,2494
+span_date_fix,RPI|corrected,17053
+rpi_distinct_dates_final,RPI,326
+misc1_dedup_dropped,all,3808
+usgs_ny_t0_reps_preagg,USGS-NY,87
+usgs_ny_t0_reps_final,USGS-NY,87
+final_tier_count,0,768
+final_tier_count,1,49976
+final_tier_count,2,14430
+final_negative_count,Phycocyanin (probe),1237
+final_negative_count,Phycocyanin relative fluorescence,2182
+final_misc_flag_count,0,46159
+final_misc_flag_count,1,18787
+final_misc_flag_count,2,228
+final_field_flag_count,0,30482
+final_field_flag_count,1,4732
+final_field_flag_count,2,29960
+preagg_mdl_imputed,all,3264
+final_mdl_imputed,all,3263

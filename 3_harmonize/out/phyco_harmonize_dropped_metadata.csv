@@ -1,15 +1,15 @@
 step,reason,short_reason,number_dropped,n_rows,order
 phyco harmonization,Starting dataset,Start,0,154498,0
-phyco harmonization,"Filtered for water media, phycocyanin pigment targets, and valid stats",Target water media & PC filters,83603,70895,1
-phyco harmonization,Dropped rows containing fail-related language or QC qualifier codes,"Fails, etc.",1241,69654,2
-phyco harmonization,Dropped rows while cleaning MDLs,Clean MDLs,0,69654,3
-phyco harmonization,Dropped rows while cleaning approximate values,Clean approximates,0,69654,4
-phyco harmonization,Dropped rows while cleaning 'greater than' values,Greater thans,0,69654,5
-phyco harmonization,Dropped unresolved NAs and negative values,Unresolved NAs,4128,65526,6
-phyco harmonization,Dropped rows while harmonizing units,Harmonize units,0,65526,7
-phyco harmonization,Dropped rows while cleaning depths,Clean depths,0,65526,8
-phyco harmonization,Dropped rows while filtering and tiering analytical methods,Analytical methods,1,65525,9
-phyco harmonization,Dropped rows while assigning field flags,Field flagging,0,65525,10
-phyco harmonization,Dropped rows while assigning misc flags,Misc flagging,0,65525,11
-phyco harmonization,Dropped rows with unrealistic values,Unrealistic values,6,65519,12
-phyco harmonization,Dropped rows while aggregating simultaneous records,Simultaneous records,3689,61830,13
+phyco harmonization,"Filtered for water media, phycocyanin pigment targets, and valid stats",Target water media & PC filters,82844,71654,1
+phyco harmonization,Dropped rows containing fail-related language or QC qualifier codes,"Fails, etc.",1075,70579,2
+phyco harmonization,Dropped rows while cleaning MDLs,Clean MDLs,21,70558,3
+phyco harmonization,Dropped rows while cleaning approximate values,Clean approximates,0,70558,4
+phyco harmonization,Dropped rows while cleaning 'greater than' values,Greater thans,0,70558,5
+phyco harmonization,Dropped unresolved NAs and negative lab/cell-density measurements,Unresolved NAs,2,70556,6
+phyco harmonization,Dropped rows while harmonizing units,Harmonize units,0,70556,7
+phyco harmonization,Dropped rows while cleaning depths,Clean depths,0,70556,8
+phyco harmonization,Dropped rows while filtering and tiering analytical methods,Analytical methods,1,70555,9
+phyco harmonization,Dropped rows while assigning field flags,Field flagging,0,70555,10
+phyco harmonization,Dropped rows while assigning misc flags,Misc flagging,0,70555,11
+phyco harmonization,Dropped rows with unrealistic values,Unrealistic values,6,70549,12
+phyco harmonization,Dropped rows while aggregating simultaneous records,Simultaneous records,5375,65174,13

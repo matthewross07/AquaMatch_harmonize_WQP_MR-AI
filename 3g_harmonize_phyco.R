@@ -12,11 +12,18 @@ p3_phyco_targets_list <- list(
     format = "feather"
   ),
   
+  # Recover observation dates for multi-day span records prior to site join and fill_date_time()
+  tar_target(
+    name = p3_wqp_data_aoi_spandate_phyco,
+    command = fix_span_dates_phyco(p3_wqp_data_aoi_formatted_phyco),
+    format = "feather"
+  ),
+
   # Join in column containing site type info
   tar_target(
     name = p3_wqp_data_aoi_sitetype_phyco,
     command = left_join(
-      x = p3_wqp_data_aoi_formatted_phyco,
+      x = p3_wqp_data_aoi_spandate_phyco,
       y = p1_wqp_inventory_aoi_phyco %>%
         select(OrganizationIdentifier, MonitoringLocationIdentifier,
                ResolvedMonitoringLocationTypeName, CharacteristicName,
@@ -84,6 +91,30 @@ p3_phyco_targets_list <- list(
     command = p3_phyco_harmonized$phyco_misc_flag_table_path,
     read = read_csv(file = !!.x, guess_max = Inf, show_col_types = FALSE)
   ),
+
+  tar_file_read(
+    name = p3_phyco_paired_ratio_table,
+    command = p3_phyco_harmonized$phyco_paired_ratio_table_path,
+    read = read_csv(file = !!.x, guess_max = Inf, show_col_types = FALSE)
+  ),
+
+  tar_file_read(
+    name = p3_phyco_ca_bvr_check,
+    command = p3_phyco_harmonized$phyco_ca_bvr_check_path,
+    read = read_csv(file = !!.x, guess_max = Inf, show_col_types = FALSE)
+  ),
+
+  tar_file_read(
+    name = p3_phyco_mdl_summary,
+    command = p3_phyco_harmonized$phyco_mdl_summary_path,
+    read = read_csv(file = !!.x, guess_max = Inf, show_col_types = FALSE)
+  ),
+
+  tar_file_read(
+    name = p3_phyco_final_summary,
+    command = p3_phyco_harmonized$phyco_final_summary_path,
+    read = read_csv(file = !!.x, guess_max = Inf, show_col_types = FALSE)
+  ),
   
   tar_file_read(
     name = p3_phyco_preharm_drops,
@@ -123,7 +154,7 @@ p3_phyco_targets_list <- list(
   ),
   
   # Harmonized phycocyanin data containing grouping IDs for simultaneous
-  # records, prior to aggregation (excludes misc_flag != 0)
+  # records, prior to aggregation (all pre-aggregation rows)
   tar_file_read(
     name = p3_phyco_preagg_grouped,
     command = p3_phyco_harmonized$phyco_grouped_preagg_path,
