@@ -82,7 +82,7 @@ harmonize_phyco <- function(raw_phyco, p_codes){
     c("Otsuki", "Kasinak", "Zimba", "Horvath", "Sarada", "Bennett",
       "Phycobiliproteins,wf", "Phycocyanin, wf", "MCGLYNN METHOD-PC",
       "Phycocyanin in Water by Fluorometry", "2338\\.22A",
-      "PHYCOCYANIN-MDEQ-WQ", "^EPA 445$", "freeze[- ]thaw",
+      "PHYCOCYANIN-MDEQ-WQ", "freeze[- ]thaw",
       "GF/F filter"),
     collapse = "|"
   )
@@ -128,9 +128,10 @@ harmonize_phyco <- function(raw_phyco, p_codes){
       ),
       is_lab_assay = is_mass_unit &
         !(CharacteristicName %in% "Phycocyanin (probe)") &
-        !(USGSPCode %in% c("32319", "95203")) &
+        !(USGSPCode %in% "32319") &
         (
           (USGSPCode %in% "52905") |
+            (ResultAnalyticalMethod.MethodIdentifier %in% "EPA 445") |
             grepl(
               pattern = lab_method_pattern,
               x = paste(ResultAnalyticalMethod.MethodIdentifier,
@@ -852,7 +853,7 @@ harmonize_phyco <- function(raw_phyco, p_codes){
       "\\bTurner\\b", "\\bCyclops\\b", "\\bSCUFA\\b", "\\bTrilogy\\b",
       "\\bAquaFluor\\b", "\\bEureka\\b", "\\bManta\\b", "\\bHydrolab\\b",
       "\\bAqua ?TROLL\\b", "\\bFluoroProbe\\b", "Multiparameter.*Sonde",
-      "^FL035$", "^ALG02$", "YSI - BGA PC"),
+      "YSI - BGA PC"),
     collapse = "|"
   )
   
@@ -906,8 +907,8 @@ harmonize_phyco <- function(raw_phyco, p_codes){
       is_documented_sensor = parameter != "Phycocyanin" &
         !is_chl_method &
         (
-          (USGSPCode %in% c("32315", "32319", "32321", "32329", "32335",
-                            "95201", "95202", "95203", "95204")) |
+          (USGSPCode %in% c("32319", "32321", "95202", "95204")) |
+            (ResultAnalyticalMethod.MethodIdentifier %in% c("FL035", "ALG02")) |
             grepl(
               pattern = documented_sensor_pattern,
               x = paste(ResultAnalyticalMethod.MethodIdentifier,
