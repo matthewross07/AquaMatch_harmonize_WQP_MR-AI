@@ -21,10 +21,12 @@
 #' Options are "none", "left", "right", "bottom", "top", "inside". Defaults to "right".
 #' @param n_cols Custom input string to provide to ggplot2::facet_wrap(ncol), if facet_wrap
 #' is used. Defaults to 2.
+#' @param title_label String used in plot titles. Defaults to `param_name`.
 plot_time_charts <- function(dataset, param_name,
                              custom_width = 6, custom_height = 4,
                              scale_type = "fixed", year_seq = 10,
-                             legend_position = "right", n_cols = 2){
+                             legend_position = "right", n_cols = 2,
+                             title_label = param_name){
   
   unique_params <- unique(dataset$parameter)
   
@@ -46,7 +48,7 @@ plot_time_charts <- function(dataset, param_name,
     ylab("Record count") +
     xlab("Activity year") +
     ggtitle(
-      paste0("Record distribution by year & tier: ", param_name)
+      paste0("Record distribution by year & tier: ", title_label)
     ) +
     scale_y_continuous(labels = label_number(scale_cut = cut_short_scale())) +
     scale_x_continuous(
@@ -80,7 +82,7 @@ plot_time_charts <- function(dataset, param_name,
     ylab("Record count") +
     xlab("Activity day") +
     ggtitle(
-      paste0("Record distribution by day of week & tier: ", param_name)
+      paste0("Record distribution by day of week & tier: ", title_label)
     ) +
     scale_y_continuous(labels = label_number(scale_cut = cut_short_scale())) +
     scale_fill_viridis_d("Tier", direction = -1) +
@@ -107,7 +109,7 @@ plot_time_charts <- function(dataset, param_name,
     ylab("Record count") +
     xlab("Activity month") +
     ggtitle(
-      paste0("Record distribution by month & tier: ", param_name)
+      paste0("Record distribution by month & tier: ", title_label)
     ) +
     scale_y_continuous(labels = label_number(scale_cut = cut_short_scale())) +
     scale_fill_viridis_d("Tier", direction = -1) +

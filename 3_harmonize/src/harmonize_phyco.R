@@ -361,11 +361,21 @@ harmonize_phyco <- function(raw_phyco, p_codes){
   walk2(
     .x = fail_counts,
     .y = names(fail_counts),
-    .f = ~ ggsave(
-      filename = paste0("3_harmonize/out/phyco_", .y, "_fail_pie.png"),
-      plot = plot_fail_pie(dataset = .x, col_name = .y, text_size = 2.6),
-      width = 7, height = 7, units = "in", device = "png"
-    )
+    .f = ~ {
+      many_slices <- nrow(.x) > 8
+      ggsave(
+        filename = paste0("3_harmonize/out/phyco_", .y, "_fail_pie.png"),
+        plot = plot_fail_pie(
+          dataset = .x,
+          col_name = .y,
+          text_size = if (many_slices) 2.0 else 2.6
+        ),
+        width = if (many_slices) 9.5 else 7,
+        height = if (many_slices) 9.5 else 7,
+        units = "in",
+        device = "png"
+      )
+    }
   )
   
   fail_pattern <- paste0(fail_text, collapse = "|")
@@ -1447,10 +1457,9 @@ harmonize_phyco <- function(raw_phyco, p_codes){
     theme(
       strip.text = element_text(size = 8),
       axis.text.x = element_text(size = 8),
-      plot.margin = margin(10, 22, 10, 10),
-      legend.position = "bottom"
+      plot.margin = margin(10, 22, 10, 10)
     ) +
-    guides(fill = guide_legend(nrow = 2))
+    guides(fill = "none")
   
   ggsave(filename = "3_harmonize/out/phyco_tier_dists_postagg.png",
          plot = tier_dists,
@@ -1495,7 +1504,7 @@ harmonize_phyco <- function(raw_phyco, p_codes){
   # 4. Time charts
   plot_time_charts(dataset = no_simul_phyco, custom_width = 9, custom_height = 7,
                    year_seq = 5, param_name = "phyco", legend_position = "bottom",
-                   scale_type = "free_y", n_cols = 2)
+                   scale_type = "free_y", n_cols = 2, title_label = "Phycocyanin")
   
   # 5. Depth distributions
   plot_depth_hist <- function(df, depth_col, out_file) {
@@ -1510,19 +1519,33 @@ harmonize_phyco <- function(raw_phyco, p_codes){
              width = 7, height = 4, units = "in", device = "png")
       return(invisible(NULL))
     }
+    q999 <- as.numeric(quantile(sub_df[[depth_col]], 0.999, na.rm = TRUE))
+    max_d <- max(sub_df[[depth_col]], na.rm = TRUE)
+    n_beyond <- sum(sub_df[[depth_col]] > q999, na.rm = TRUE)
+    bin_w <- if (q999 > 0) q999 / 30 else 0.1
+    x_lims <- if (q999 > 0) c(0, q999) else c(-0.5, 1)
     p <- sub_df %>%
       ggplot() +
       geom_histogram(aes(.data[[depth_col]], fill = tier_label),
-                     color = "black", bins = 30) +
+                     color = "black", binwidth = bin_w) +
       facet_grid(
         cols = vars(ResolvedMonitoringLocationTypeName),
         rows = vars(param_label),
         scales = "free_y"
       ) +
+      coord_cartesian(xlim = x_lims) +
       scale_fill_viridis_d("Tier", direction = -1) +
       xlab(paste0(depth_col, ", m")) +
       ylab("Record count") +
-      ggtitle(paste0(depth_col, " distribution by parameter and location type")) +
+      ggtitle(
+        label = paste0(depth_col, " distribution by parameter and location type"),
+        subtitle = paste0(
+          "X-axis limited to 99.9th percentile (",
+          round(q999, 1), " m); ",
+          comma(n_beyond), " record(s) exceed this limit (max ",
+          round(max_d, 1), " m)"
+        )
+      ) +
       theme_bw() +
       theme(legend.position = "bottom")
     ggsave(filename = out_file, plot = p,
